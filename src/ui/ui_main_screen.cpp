@@ -380,13 +380,16 @@ static lv_obj_t *create_device_tile(lv_obj_t *parent, int idx, int tile_w,
   lv_obj_set_style_shadow_ofs_y(tile, 4, 0);
   lv_obj_set_style_shadow_opa(tile, LV_OPA_40, 0);
   lv_obj_set_style_pad_all(tile, 8, 0);
+  const bool compact = (tile_h <= 76);
+  if (compact) lv_obj_set_style_pad_ver(tile, 6, 0);
   // Touch feedback — outline lights up in accent while held
   lv_obj_set_style_border_color(tile, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
   lv_obj_set_style_border_opa(tile, LV_OPA_80, LV_STATE_PRESSED);
 
   // --- 1. Icon badge, top-left ---
+  const int badge_sz = compact ? 26 : 30;
   lv_obj_t *ic_cont = lv_obj_create(tile);
-  lv_obj_set_size(ic_cont, 30, 30);
+  lv_obj_set_size(ic_cont, badge_sz, badge_sz);
   lv_obj_align(ic_cont, LV_ALIGN_TOP_LEFT, 0, 0);
   lv_obj_set_style_radius(ic_cont, LV_RADIUS_CIRCLE, 0);
   // Resting badge: raised neutral disc, not a coloured one — colour is the
@@ -424,7 +427,7 @@ static lv_obj_t *create_device_tile(lv_obj_t *parent, int idx, int tile_w,
   lv_obj_set_style_text_color(name_lbl, lv_color_hex(CLR_HEX_TEXT_HI), 0);
   lv_label_set_long_mode(name_lbl, LV_LABEL_LONG_DOT);
   lv_obj_set_width(name_lbl, inner_w);
-  lv_obj_align(name_lbl, LV_ALIGN_TOP_LEFT, 0, 34);
+  lv_obj_align(name_lbl, LV_ALIGN_TOP_LEFT, 0, compact ? 29 : 34);
   lv_obj_add_flag(name_lbl, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   // --- 4. The type's control, along the bottom ---
@@ -718,12 +721,62 @@ static void home_card_track(int view_id, lv_obj_t *icon, lv_obj_t *dot,
   home_card_set_state(c);
 }
 
-// Grid layout: a 129×120 card per room. Icon and dot on the top line, name and
-// live count anchored to the bottom.
+// Persistent scroll indicator for any overflowing container: turns the
+// scrollbar permanently ON and floats a tappable "▼ More below" pill at the
+// bottom edge that automatically disappears once the user scrolls to the end.
+static void scroll_hint_update_cb(lv_event_t *e) {
+  lv_obj_t *cont = lv_event_get_target(e);
+  lv_obj_t *hint = (lv_obj_t *)lv_event_get_user_data(e);
+  if (!cont || !hint) return;
+  if (lv_obj_get_scroll_bottom(cont) > 6)
+    lv_obj_clear_flag(hint, LV_OBJ_FLAG_HIDDEN);
+  else
+    lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void scroll_hint_click_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+  lv_obj_t *cont = (lv_obj_t *)lv_event_get_user_data(e);
+  if (cont) lv_obj_scroll_by(cont, 0, -140, LV_ANIM_ON);
+}
+
+static void attach_scroll_hint(lv_obj_t *scroll_cont, lv_obj_t *host) {
+  if (!scroll_cont || !host) return;
+  lv_obj_update_layout(scroll_cont);
+  if (lv_obj_get_scroll_bottom(scroll_cont) <= 6) return;
+
+  lv_obj_set_scrollbar_mode(scroll_cont, LV_SCROLLBAR_MODE_ON);
+
+  lv_obj_t *hint = lv_btn_create(host);
+  lv_obj_set_size(hint, LV_SIZE_CONTENT, 22);
+  lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -3);
+  lv_obj_set_style_bg_color(hint, lv_color_hex(CLR_HEX_SURFACE_2), 0);
+  lv_obj_set_style_bg_opa(hint, LV_OPA_90, 0);
+  lv_obj_set_style_border_color(hint, lv_color_hex(CLR_HEX_ACCENT), 0);
+  lv_obj_set_style_border_width(hint, 1, 0);
+  lv_obj_set_style_border_opa(hint, LV_OPA_70, 0);
+  lv_obj_set_style_radius(hint, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_shadow_color(hint, lv_color_black(), 0);
+  lv_obj_set_style_shadow_width(hint, 12, 0);
+  lv_obj_set_style_shadow_opa(hint, LV_OPA_60, 0);
+  lv_obj_set_style_pad_hor(hint, 10, 0);
+  lv_obj_set_style_pad_ver(hint, 0, 0);
+  lv_obj_add_event_cb(hint, scroll_hint_click_cb, LV_EVENT_CLICKED, scroll_cont);
+
+  lv_obj_t *hl = lv_label_create(hint);
+  lv_label_set_text_fmt(hl, LV_SYMBOL_DOWN "  %s", L(L_SCROLL_MORE));
+  lv_obj_set_style_text_font(hl, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_color(hl, lv_color_hex(CLR_HEX_ACCENT_HI), 0);
+  lv_obj_center(hl);
+
+  lv_obj_add_event_cb(scroll_cont, scroll_hint_update_cb, LV_EVENT_SCROLL, hint);
+}
+
+// Grid layout: a room card (height adapts so up to 6 rooms fit without scroll).
 static void create_room_card(lv_obj_t *parent, int view_id, const char *name,
-                             int icon_type) {
+                             int icon_type, int card_h = UI_ROOM_CARD_H) {
   lv_obj_t *card = lv_obj_create(parent);
-  lv_obj_set_size(card, UI_ROOM_CARD_W, UI_ROOM_CARD_H);
+  lv_obj_set_size(card, UI_ROOM_CARD_W, card_h);
   lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS);
   lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
 
@@ -787,11 +840,12 @@ static void create_room_card(lv_obj_t *parent, int view_id, const char *name,
   home_card_track(view_id, icon, dot, sub, NULL);
 }
 
-// List layout: a 48 px row per room, carrying room climate + a whole-room switch.
+// List layout: adaptive-height row per room, carrying room climate + whole-room switch.
 static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
-                            int icon_type) {
+                            int icon_type, int row_h = UI_ROOM_ROW_H) {
   lv_obj_t *row = lv_obj_create(parent);
-  lv_obj_set_size(row, LV_PCT(100), 48);
+  lv_obj_set_size(row, LV_PCT(100), row_h);
+  const bool compact = (row_h <= 43);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS);
   lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_bg_color(row, lv_color_hex(CLR_HEX_SURFACE_1), 0);
@@ -805,8 +859,9 @@ static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
   lv_obj_set_style_pad_all(row, 0, 0);
   lv_obj_set_style_border_color(row, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
 
+  const int bsz = compact ? 28 : 32;
   lv_obj_t *ic_badge = lv_obj_create(row);
-  lv_obj_set_size(ic_badge, 32, 32);
+  lv_obj_set_size(ic_badge, bsz, bsz);
   lv_obj_align(ic_badge, LV_ALIGN_LEFT_MID, 10, 0);
   lv_obj_set_style_radius(ic_badge, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_color(ic_badge, lv_color_hex(CLR_HEX_SURFACE_2), 0);
@@ -833,14 +888,14 @@ static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
   lv_obj_set_style_text_color(nm, lv_color_hex(CLR_HEX_TEXT_HI), 0);
   lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
   lv_obj_set_width(nm, text_w);
-  lv_obj_align(nm, LV_ALIGN_LEFT_MID, 50, -9);
+  lv_obj_align(nm, LV_ALIGN_LEFT_MID, compact ? 46 : 50, compact ? -7 : -9);
   lv_obj_add_flag(nm, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   lv_obj_t *sub = lv_label_create(row);
   lv_obj_set_style_text_font(sub, &lv_font_montserrat_12, 0);
   lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
   lv_obj_set_width(sub, text_w);
-  lv_obj_align(sub, LV_ALIGN_LEFT_MID, 50, 10);
+  lv_obj_align(sub, LV_ALIGN_LEFT_MID, compact ? 46 : 50, compact ? 9 : 10);
   lv_obj_add_flag(sub, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   if (has_climate) {
@@ -873,161 +928,182 @@ static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
   home_card_track(view_id, icon, NULL, sub, sw);
 }
 
-// House-wide off. Sized and placed like a room card so the grid stays even.
-// The design asks for a dashed outline here; LVGL 8 has no dashed border, so
-// the card is set apart by a dimmer fill and a danger-tinted press state
-// instead.
-static void create_all_off_card(lv_obj_t *parent) {
-  lv_obj_t *card = lv_obj_create(parent);
-  lv_obj_set_size(card, UI_ROOM_CARD_W, UI_ROOM_CARD_H);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
-  lv_obj_set_style_bg_color(card, lv_color_hex(CLR_HEX_SURFACE_0), 0);
-  lv_obj_set_style_bg_grad_dir(card, LV_GRAD_DIR_NONE, 0);
-  lv_obj_set_style_bg_opa(card, LV_OPA_70, 0);
-  lv_obj_set_style_border_color(card, lv_color_hex(CLR_HEX_HAIRLINE), 0);
-  lv_obj_set_style_border_width(card, 1, 0);
-  lv_obj_set_style_border_opa(card, LV_OPA_70, 0);
-  lv_obj_set_style_radius(card, UI_CARD_RADIUS, 0);
-  lv_obj_set_style_shadow_width(card, 0, 0);
-  lv_obj_set_style_pad_all(card, 10, 0);
-  lv_obj_set_style_bg_color(card, lv_color_hex(CLR_HEX_DANGER), LV_STATE_PRESSED);
-  lv_obj_set_style_bg_opa(card, LV_OPA_30, LV_STATE_PRESSED);
-  lv_obj_set_style_border_color(card, lv_color_hex(CLR_HEX_DANGER), LV_STATE_PRESSED);
-  // Empty room name = every room, which all_off_msgbox_cb reads as house-wide.
-  lv_obj_add_event_cb(card, room_all_off_cb, LV_EVENT_CLICKED, (void *)"");
-
-  lv_obj_t *icon = lv_label_create(card);
-  lv_label_set_text(icon, LV_SYMBOL_POWER);
-  lv_obj_set_style_text_font(icon, &lv_font_montserrat_18, 0);
-  lv_obj_set_style_text_color(icon, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
-  lv_obj_center(icon);
-  lv_obj_add_flag(icon, LV_OBJ_FLAG_EVENT_BUBBLE);
-
-  lv_obj_t *lbl = lv_label_create(card);
-  lv_label_set_text(lbl, L(L_ALL_OFF));
-  lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
-  lv_obj_set_style_text_color(lbl, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
-  lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(lbl, UI_ROOM_CARD_W - 20);
-  lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(lbl, LV_ALIGN_BOTTOM_MID, 0, 0);
-  lv_obj_add_flag(lbl, LV_OBJ_FLAG_EVENT_BUBBLE);
-}
-
 static void build_home_view() {
   ui_set_header_title(panelTitle);
 
   const bool list_layout = (homeLayoutStyle == 1);
 
+  // Count favourites and non-empty rooms up front so we can size rows/cards to
+  // fit on a single screen without scrolling whenever possible.
+  int fav_count = 0;
+  for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++)
+    if (ui_device_is_visible(i) && devices[i].is_favorite) fav_count++;
+
+  int visible_rooms = 0;
+  for (int r = 0; r < roomCount; r++) {
+    int total = 0;
+    room_count_devices(r, NULL, &total);
+    if (total == 0) continue;
+    char nm[48];
+    strncpy(nm, rooms[r].name, sizeof(nm) - 1);
+    nm[sizeof(nm) - 1] = '\0';
+    sanitize_visible_text(nm);
+    if (nm[0]) visible_rooms++;
+  }
+  const int item_cnt = (fav_count > 0 ? 1 : 0) + visible_rooms;
+
+  // ── Pinned Top Bar: Live Glance Strip (left) + Always-Visible All OFF (right) ──
+  // Never scrolls off-screen, so key stats and All OFF are always 1 tap away.
+  lv_obj_t *top_bar = lv_obj_create(main_body_container);
+  lv_obj_set_size(top_bar, LV_PCT(100), 40);
+  lv_obj_align(top_bar, LV_ALIGN_TOP_MID, 0, 0);
+  lv_obj_set_style_bg_opa(top_bar, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(top_bar, 0, 0);
+  lv_obj_set_style_pad_left(top_bar, UI_CONTENT_PAD, 0);
+  lv_obj_set_style_pad_right(top_bar, UI_CONTENT_PAD, 0);
+  lv_obj_set_style_pad_top(top_bar, 6, 0);
+  lv_obj_set_style_pad_bottom(top_bar, 2, 0);
+  lv_obj_set_style_pad_column(top_bar, 8, 0);
+  lv_obj_set_flex_flow(top_bar, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(top_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(top_bar, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *glance = lv_obj_create(top_bar);
+  lv_obj_set_size(glance, 10, 32);
+  lv_obj_set_flex_grow(glance, 1);
+  lv_obj_clear_flag(glance, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(glance, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_bg_color(glance, lv_color_hex(CLR_HEX_SURFACE_0), 0);
+  lv_obj_set_style_bg_grad_dir(glance, LV_GRAD_DIR_NONE, 0);
+  lv_obj_set_style_bg_opa(glance, LV_OPA_90, 0);
+  lv_obj_set_style_border_color(glance, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+  lv_obj_set_style_border_width(glance, 1, 0);
+  lv_obj_set_style_border_color(glance, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
+  lv_obj_set_style_radius(glance, 10, 0);
+  lv_obj_set_style_shadow_width(glance, 0, 0);
+  lv_obj_set_style_pad_hor(glance, 10, 0);
+  lv_obj_set_style_pad_ver(glance, 0, 0);
+  lv_obj_set_flex_flow(glance, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(glance, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_add_event_cb(
+      glance,
+      [](lv_event_t *e) {
+        if (lv_event_get_code(e) == LV_EVENT_CLICKED)
+          ui_show_main_view(UI_VIEW_SENSORS);
+      },
+      LV_EVENT_CLICKED, NULL);
+
+  auto mk_chip = [&](const char *txt, uint32_t hex) {
+    lv_obj_t *l = lv_label_create(glance);
+    lv_label_set_recolor(l, true);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(hex), 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
+  };
+
+  char gbuf[48];
+  bool any_chip = false;
+  if (homeEnv.hasTemp) {
+    if (homeEnv.hasHum) snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.1f\xC2\xB0# %.0f%%", homeEnv.tempC, homeEnv.humPct);
+    else snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.1f\xC2\xB0#", homeEnv.tempC);
+    mk_chip(gbuf, CLR_HEX_TEXT_MID);
+    any_chip = true;
+  } else if (weatherValid) {
+    snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.0f\xC2\xB0# %d%%", weatherTemp, weatherHumidity);
+    mk_chip(gbuf, CLR_HEX_TEXT_MID);
+    any_chip = true;
+  }
+
+  if (homeEnv.hasCo2) {
+    const char *ch = homeEnv.co2Ppm >= 1500 ? "EF4444" : (homeEnv.co2Ppm >= 1000 ? "F59E0B" : "34D399");
+    snprintf(gbuf, sizeof(gbuf), "CO2 #%s %.0f#", ch, homeEnv.co2Ppm);
+    mk_chip(gbuf, CLR_HEX_TEXT_LOW);
+    any_chip = true;
+  } else if (airQualityValid) {
+    const char *ah = airQualityAqi <= 50 ? "34D399" : (airQualityAqi <= 100 ? "FBBF24" : "F59E0B");
+    snprintf(gbuf, sizeof(gbuf), "AQI #%s %d#", ah, airQualityAqi);
+    mk_chip(gbuf, CLR_HEX_TEXT_LOW);
+    any_chip = true;
+  }
+
+  if (homePower.valid) {
+    if (fabsf(homePower.homeW) >= 1000.0f)
+      snprintf(gbuf, sizeof(gbuf), "#F59E0B %.1fkW#", homePower.homeW / 1000.0f);
+    else
+      snprintf(gbuf, sizeof(gbuf), "#F59E0B %.0fW#", homePower.homeW);
+    mk_chip(gbuf, CLR_HEX_TEXT_LOW);
+    any_chip = true;
+  }
+  if (!any_chip) mk_chip(L(L_SENSORS), CLR_HEX_TEXT_LOW);
+
+  // Pinned All OFF pill on the right (always visible without scrolling!)
+  if (item_cnt > 0) {
+    lv_obj_t *off_btn = lv_btn_create(top_bar);
+    lv_obj_set_size(off_btn, LV_SIZE_CONTENT, 32);
+    lv_obj_set_style_bg_color(off_btn, lv_color_hex(CLR_HEX_DANGER), 0);
+    lv_obj_set_style_bg_opa(off_btn, LV_OPA_20, 0);
+    lv_obj_set_style_bg_opa(off_btn, LV_OPA_50, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(off_btn, lv_color_hex(CLR_HEX_DANGER), 0);
+    lv_obj_set_style_border_width(off_btn, 1, 0);
+    lv_obj_set_style_border_opa(off_btn, LV_OPA_70, 0);
+    lv_obj_set_style_shadow_width(off_btn, 0, 0);
+    lv_obj_set_style_radius(off_btn, 10, 0);
+    lv_obj_set_style_pad_hor(off_btn, 10, 0);
+    lv_obj_set_style_pad_ver(off_btn, 0, 0);
+    lv_obj_add_event_cb(off_btn, room_all_off_cb, LV_EVENT_CLICKED, (void *)"");
+    lv_obj_t *ol = lv_label_create(off_btn);
+    lv_label_set_text_fmt(ol, LV_SYMBOL_POWER " %s", L(L_ALL_OFF));
+    lv_obj_set_style_text_font(ol, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(ol, lv_color_hex(CLR_HEX_DANGER_HI), 0);
+    lv_obj_center(ol);
+  }
+
+  // ── Scrollable Room Summary Area (242 px tall below pinned top_bar) ──
+  const int row_h = (item_cnt <= 4) ? 48 : (item_cnt == 5 ? 42 : 44);
+  const int row_gap = (item_cnt <= 4) ? 6 : 5;
+  const int card_h = (item_cnt <= 6) ? 108 : 104;
+
   lv_obj_t *c = lv_obj_create(main_body_container);
-  lv_obj_set_size(c, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_size(c, LV_PCT(100), UI_CONTENT_H - 40);
+  lv_obj_align(c, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(c, 0, 0);
-  lv_obj_set_style_pad_all(c, UI_CONTENT_PAD, 0);
+  lv_obj_set_style_pad_left(c, UI_CONTENT_PAD, 0);
+  lv_obj_set_style_pad_right(c, UI_CONTENT_PAD, 0);
+  lv_obj_set_style_pad_top(c, 4, 0);
+  lv_obj_set_style_pad_bottom(c, 6, 0);
   lv_obj_set_flex_flow(c, list_layout ? LV_FLEX_FLOW_COLUMN
                                       : LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                         LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_row(c, list_layout ? 6 : 8, 0);
+  lv_obj_set_style_pad_row(c, list_layout ? row_gap : 8, 0);
   lv_obj_set_style_pad_column(c, 8, 0);
   lv_obj_set_scroll_dir(c, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_AUTO);
   ui_style_scrollbar(c);
 
-  // Live Quick Glance Strip at the top of Home (Temp / CO2 or AQI / Power).
-  // Tapping jumps straight into the Sensors Sparkline Charts view.
-  if (homePower.valid || homeEnv.valid || weatherValid) {
-    lv_obj_t *glance = lv_obj_create(c);
-    lv_obj_set_size(glance, LV_PCT(100), 34);
-    lv_obj_clear_flag(glance, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(glance, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(glance, lv_color_hex(CLR_HEX_SURFACE_0), 0);
-    lv_obj_set_style_bg_grad_dir(glance, LV_GRAD_DIR_NONE, 0);
-    lv_obj_set_style_bg_opa(glance, LV_OPA_90, 0);
-    lv_obj_set_style_border_color(glance, lv_color_hex(CLR_HEX_HAIRLINE), 0);
-    lv_obj_set_style_border_width(glance, 1, 0);
-    lv_obj_set_style_border_color(glance, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
-    lv_obj_set_style_radius(glance, 10, 0);
-    lv_obj_set_style_shadow_width(glance, 0, 0);
-    lv_obj_set_style_pad_hor(glance, 12, 0);
-    lv_obj_set_style_pad_ver(glance, 0, 0);
-    lv_obj_set_flex_flow(glance, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(glance, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(
-        glance,
-        [](lv_event_t *e) {
-          if (lv_event_get_code(e) == LV_EVENT_CLICKED)
-            ui_show_main_view(UI_VIEW_SENSORS);
-        },
-        LV_EVENT_CLICKED, NULL);
-
-    auto mk_chip = [&](const char *txt, uint32_t hex) {
-      lv_obj_t *l = lv_label_create(glance);
-      lv_label_set_recolor(l, true);
-      lv_label_set_text(l, txt);
-      lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
-      lv_obj_set_style_text_color(l, lv_color_hex(hex), 0);
-      lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
-    };
-
-    char gbuf[48];
-    if (homeEnv.hasTemp) {
-      if (homeEnv.hasHum) snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.1f\xC2\xB0# \xC2\xB7 %.0f%%", homeEnv.tempC, homeEnv.humPct);
-      else snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.1f\xC2\xB0#", homeEnv.tempC);
-      mk_chip(gbuf, CLR_HEX_TEXT_MID);
-    } else if (weatherValid) {
-      snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.0f\xC2\xB0# \xC2\xB7 %d%%", weatherTemp, weatherHumidity);
-      mk_chip(gbuf, CLR_HEX_TEXT_MID);
-    }
-
-    if (homeEnv.hasCo2) {
-      const char *ch = homeEnv.co2Ppm >= 1500 ? "EF4444" : (homeEnv.co2Ppm >= 1000 ? "F59E0B" : "34D399");
-      snprintf(gbuf, sizeof(gbuf), "CO2 #%s %.0f#", ch, homeEnv.co2Ppm);
-      mk_chip(gbuf, CLR_HEX_TEXT_LOW);
-    } else if (airQualityValid) {
-      const char *ah = airQualityAqi <= 50 ? "34D399" : (airQualityAqi <= 100 ? "FBBF24" : "F59E0B");
-      snprintf(gbuf, sizeof(gbuf), "AQI #%s %d#", ah, airQualityAqi);
-      mk_chip(gbuf, CLR_HEX_TEXT_LOW);
-    }
-
-    if (homePower.valid) {
-      if (fabsf(homePower.homeW) >= 1000.0f)
-        snprintf(gbuf, sizeof(gbuf), "#F59E0B %.2f kW#  " LV_SYMBOL_RIGHT, homePower.homeW / 1000.0f);
-      else
-        snprintf(gbuf, sizeof(gbuf), "#F59E0B %.0f W#  " LV_SYMBOL_RIGHT, homePower.homeW);
-      mk_chip(gbuf, CLR_HEX_TEXT_LOW);
-    } else {
-      mk_chip(LV_SYMBOL_RIGHT, CLR_HEX_TEXT_LOW);
-    }
-  }
-
-  int fav_count = 0;
-  for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++)
-    if (ui_device_is_visible(i) && devices[i].is_favorite) fav_count++;
-
-  // Favourites lead: they are the devices the user singled out, so they should
-  // not be one tap further away than the rooms they live in.
   if (fav_count > 0) {
     if (list_layout)
-      create_room_row(c, VIEW_FAVORITES, L(L_FAVORITES), ICON_STRIP);
+      create_room_row(c, VIEW_FAVORITES, L(L_FAVORITES), ICON_STRIP, row_h);
     else
-      create_room_card(c, VIEW_FAVORITES, L(L_FAVORITES), ICON_STRIP);
+      create_room_card(c, VIEW_FAVORITES, L(L_FAVORITES), ICON_STRIP, card_h);
   }
 
   int shown = 0;
   for (int r = 0; r < roomCount; r++) {
     int total = 0;
     room_count_devices(r, NULL, &total);
-    if (total == 0) continue; // a room whose devices were all deleted
+    if (total == 0) continue;
     char nm[48];
     strncpy(nm, rooms[r].name, sizeof(nm) - 1);
     nm[sizeof(nm) - 1] = '\0';
     sanitize_visible_text(nm);
     if (!nm[0]) continue;
-    if (list_layout) create_room_row(c, r, nm, room_effective_icon(r));
-    else             create_room_card(c, r, nm, room_effective_icon(r));
+    if (list_layout) create_room_row(c, r, nm, room_effective_icon(r), row_h);
+    else             create_room_card(c, r, nm, room_effective_icon(r), card_h);
     shown++;
     safe_wdt_reset();
   }
@@ -1039,33 +1115,12 @@ static void build_home_view() {
     lv_obj_set_style_text_font(empty, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(empty, LV_PCT(100));
-    lv_obj_set_style_pad_top(empty, 60, 0);
+    lv_obj_set_style_pad_top(empty, 50, 0);
     return;
   }
 
-  if (!list_layout) {
-    create_all_off_card(c);
-  } else {
-    // Provide house-wide All OFF in List layout too for parity with Grid mode.
-    lv_obj_t *off_row = lv_obj_create(c);
-    lv_obj_set_size(off_row, LV_PCT(100), 40);
-    lv_obj_clear_flag(off_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(off_row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(off_row, lv_color_hex(CLR_HEX_DANGER), 0);
-    lv_obj_set_style_bg_opa(off_row, LV_OPA_20, 0);
-    lv_obj_set_style_bg_opa(off_row, LV_OPA_40, LV_STATE_PRESSED);
-    lv_obj_set_style_border_color(off_row, lv_color_hex(CLR_HEX_DANGER), 0);
-    lv_obj_set_style_border_width(off_row, 1, 0);
-    lv_obj_set_style_border_opa(off_row, LV_OPA_70, 0);
-    lv_obj_set_style_radius(off_row, 10, 0);
-    lv_obj_set_style_shadow_width(off_row, 0, 0);
-    lv_obj_add_event_cb(off_row, room_all_off_cb, LV_EVENT_CLICKED, (void *)"");
-    lv_obj_t *ol = lv_label_create(off_row);
-    lv_label_set_text_fmt(ol, LV_SYMBOL_POWER "  %s", L(L_ALL_OFF));
-    lv_obj_set_style_text_font(ol, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(ol, lv_color_hex(CLR_HEX_DANGER_HI), 0);
-    lv_obj_center(ol);
-  }
+  // If >5 rooms (List) or >6 rooms (Grid), show persistent scrollbar + "More below" pill
+  attach_scroll_hint(c, main_body_container);
 }
 
 // ========================================================
@@ -1133,7 +1188,20 @@ static void build_device_view(int view_id) {
     lv_obj_center(off_lbl);
   }
 
-  // ── Tile grid ──
+  // ── Tile grid (adaptive height fits up to 6 simple tiles without scroll) ──
+  bool has_tall_ctrl = false;
+  for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
+    if (!device_in_view(i, view_id)) continue;
+    if (devices[i].dev_type == DEV_FAN || devices[i].dev_type == DEV_AC ||
+        devices[i].dev_type == DEV_SHUTTER) {
+      has_tall_ctrl = true;
+      break;
+    }
+  }
+  const bool fit_6 = (!useLargeTiles && total >= 5 && total <= 6 && !has_tall_ctrl);
+  const int tile_h = fit_6 ? 74 : (total <= 4 && !useLargeTiles ? 96 : UI_DEV_TILE_H);
+  const int row_gap = fit_6 ? 7 : 10;
+
   lv_obj_t *grid = lv_obj_create(main_body_container);
   lv_obj_set_size(grid, LV_PCT(100), UI_CONTENT_H - 38);
   lv_obj_align(grid, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -1142,19 +1210,16 @@ static void build_device_view(int view_id) {
   lv_obj_set_style_pad_all(grid, 0, 0);
   lv_obj_set_style_pad_left(grid, UI_CONTENT_PAD, 0);
   lv_obj_set_style_pad_right(grid, UI_CONTENT_PAD, 0);
-  lv_obj_set_style_pad_bottom(grid, 8, 0);
+  lv_obj_set_style_pad_bottom(grid, 6, 0);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                         LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_row(grid, 10, 0);
+  lv_obj_set_style_pad_row(grid, row_gap, 0);
   lv_obj_set_style_pad_column(grid, 10, 0);
   lv_obj_set_scroll_dir(grid, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(grid, LV_SCROLLBAR_MODE_AUTO);
   ui_style_scrollbar(grid);
 
-  // "Large tiles" now means one full-width column rather than a wider tile —
-  // two columns is already the design's layout, so the old 2-vs-3 distinction
-  // has nowhere left to go.
   const int tile_w = useLargeTiles ? (UI_CONTENT_W - UI_CONTENT_PAD * 2)
                                    : UI_DEV_TILE_W;
 
@@ -1164,11 +1229,13 @@ static void build_device_view(int view_id) {
   for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
     if (!device_in_view(i, view_id)) continue;
     device_tiles[i] = create_device_tile(
-        grid, i, tile_w, UI_DEV_TILE_H, &device_icon_containers[i], &device_icons[i],
+        grid, i, tile_w, tile_h, &device_icon_containers[i], &device_icons[i],
         &device_labels[i], &device_status_labels[i], &device_level_bars[i]);
     ui_update_device_status(i, devices[i].status);
     safe_wdt_reset();
   }
+
+  attach_scroll_hint(grid, main_body_container);
 }
 
 // ========================================================
@@ -1296,6 +1363,7 @@ static void build_scenes_view() {
     return;
   }
   create_scene_tiles(c);
+  attach_scroll_hint(c, shell);
 }
 
 // ========================================================
