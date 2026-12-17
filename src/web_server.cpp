@@ -7,6 +7,8 @@
 // Forward declaration — implemented in ui/ui_screensaver.cpp
 void invalidate_screensaver_build();
 #include "lang.h"
+#include "hal.h"
+#include "mqtt_manager.h"
 #include "scene.h"
 #include "schedule.h"
 #include "web_page.h"
@@ -209,13 +211,18 @@ void web_server_init() {
     doc["panel_title"] = panelTitle;
     doc["theme_dark"] = themeDark;
     doc["large_tiles"] = useLargeTiles;
+    doc["home_layout"] = homeLayoutStyle;
+    doc["haptic"] = hapticEnabled;
     doc["time_24h"] = use24HourFormat;
     doc["brightness"] = displayBrightness;
     doc["gmt_offset"] = gmtOffsetHours;
     doc["web_user"] = web_user;
     doc["web_pass"] = "********";
     doc["ss_timeout"] = (int)(screensaverTimeoutMs / 1000);
+    doc["ss_style"] = screensaverStyle;
     doc["lang"] = lang_current();
+    doc["fw_version"] = FW_VERSION;
+    doc["mqtt_connected"] = (bool)isMqttConnected;
 
     JsonArray devs = doc["devices"].to<JsonArray>();
     for (int i = 0; i < deviceCount; i++) {
@@ -228,6 +235,8 @@ void web_server_init() {
       dev["dev_type"] = devices[i].dev_type;
       dev["icon_type"] = devices[i].icon_type;
       dev["is_favorite"] = devices[i].is_favorite;
+      dev["status"] = devices[i].status;
+      dev["brightness"] = devices[i].brightness;
     }
 
     size_t written = serializeJson(doc, *response);
@@ -257,11 +266,13 @@ void web_server_init() {
         web_collect_json_body(
             request, data, len, index, total, 128000, "/api/save",
             [request](JsonDocument &doc) {
-          // Save Devices FIRST (Batch-optimized)
-          // Safety: only rebuild list if a NON-EMPTY array was provided.
-          // Empty/missing devices field must NOT wipe persisted devices,
-          // otherwise reboot loses everything when web posts settings-only payloads.
-          if (doc["devices"].is<JsonArray>() && doc["devices"].as<JsonArray>().size() > 0) {
+          // Save Devices FIRST (Batch-optimized). Allow empty array only when
+          // explicitly confirmed via allow_empty_devices so settings-only
+          // payloads cannot accidentally wipe devices, while deleting the last
+          // device from the portal still works.
+          bool allowEmpty = doc["allow_empty_devices"] | false;
+          if (doc["devices"].is<JsonArray>() &&
+              (doc["devices"].as<JsonArray>().size() > 0 || allowEmpty)) {
             JsonArray devs = doc["devices"];
             Serial.printf("[WEB] Batch updating %d devices\n", devs.size());
 
@@ -307,12 +318,15 @@ void web_server_init() {
               request->send(507, "text/plain", "Storage Error");
               return;
             }
+            if (room_sync_from_devices()) saveRooms();
             xSemaphoreGive(devices_mux);
+            uiGridRefreshPending = true;
           }
 
-          // Save Network/Panel settings and restart
+          bool noRestart = doc["no_restart"] | false;
+
+          // Save Network/Panel settings (optional wifi_pass so restores work)
           if (doc["wifi_ssid"].is<const char *>() &&
-              doc["wifi_pass"].is<const char *>() &&
               doc["mqtt_srv"].is<const char *>()) {
 
             // Preserve existing secrets when the masked placeholder OR an
@@ -322,7 +336,9 @@ void web_server_init() {
               save_wifi_pass = wifi_pass.c_str();
             }
             const char *save_mqtt_pwd = doc["mqtt_pwd"] | "";
-            if (strcmp(save_mqtt_pwd, "********") == 0 || strlen(save_mqtt_pwd) == 0) {
+            if (strcmp(save_mqtt_pwd, "********") == 0) {
+              save_mqtt_pwd = mqtt_password.c_str();
+            } else if (strlen(save_mqtt_pwd) == 0 && !(doc["mqtt_usr"].is<const char *>() && strlen(doc["mqtt_usr"] | "") == 0)) {
               save_mqtt_pwd = mqtt_password.c_str();
             }
             const char *save_web_pass = doc["web_pass"] | "admin";
@@ -332,7 +348,6 @@ void web_server_init() {
 
             String save_wifi_ssid = doc["wifi_ssid"] | "";
             save_wifi_ssid.trim();
-            // Preserve existing SSID if frontend sent empty (avoid wiping wifi by mistake)
             if (save_wifi_ssid.length() == 0) save_wifi_ssid = wifi_ssid;
             String save_wifi_pass_str = save_wifi_pass;
             save_wifi_pass_str.trim();
@@ -349,36 +364,61 @@ void web_server_init() {
 
             String save_mqtt_srv = doc["mqtt_srv"] | "";
             save_mqtt_srv.trim();
-            // Preserve existing MQTT server if frontend sent empty
             if (save_mqtt_srv.length() == 0) save_mqtt_srv = mqtt_server_ip;
-            String save_mqtt_user = doc["mqtt_usr"] | "";
+            // Allow clearing MQTT username to empty string for anonymous brokers
+            String save_mqtt_user = doc["mqtt_usr"].is<const char *>()
+                                        ? String(doc["mqtt_usr"].as<const char *>())
+                                        : mqtt_username;
             save_mqtt_user.trim();
-            // Preserve existing MQTT user if frontend sent empty
-            if (save_mqtt_user.length() == 0) save_mqtt_user = mqtt_username;
-            String save_web_user = doc["web_user"] | "admin";
+            String save_web_user = doc["web_user"] | web_user.c_str();
             save_web_user.trim();
+            if (save_web_user.length() == 0) save_web_user = "admin";
+
+            int save_brightness = doc["brightness"] | displayBrightness;
+            if (save_brightness < 10) save_brightness = 10;
+            if (save_brightness > 255) save_brightness = 255;
 
             applySettings(save_wifi_ssid.c_str(), save_wifi_pass_str.c_str(),
                           save_mqtt_srv.c_str(), save_mqtt_user.c_str(),
-                          save_mqtt_pwd, doc["weather_city"] | "",
-                          doc["panel_title"] | "Hero Home Panel",
-                          doc["theme_dark"] | true, doc["large_tiles"] | false,
-                          doc["brightness"] | 255, doc["time_24h"] | true,
+                          save_mqtt_pwd, doc["weather_city"] | weatherCity,
+                          doc["panel_title"] | panelTitle,
+                          doc["theme_dark"] | themeDark,
+                          doc["large_tiles"] | useLargeTiles,
+                          save_brightness, doc["time_24h"] | use24HourFormat,
                           save_web_user.c_str(), save_web_pass,
-                          doc["gmt_offset"] | 7);
-            mqtt_port = doc["mqtt_port"] | DEFAULT_MQTT_PORT;
+                          doc["gmt_offset"] | gmtOffsetHours);
+            mqtt_port = doc["mqtt_port"] | mqtt_port;
             preferences.begin(NVS_NAMESPACE, false);
             preferences.putInt("mqtt_port", mqtt_port);
 
-            // City coordinates. The portal sends 0/0 when the field was typed
-            // rather than picked from the list, which clears any earlier pin
-            // and puts the panel back on geocoding — otherwise editing the
-            // city by hand would leave it fetching for the previous place.
-            // Absent is not the same as zero. A portal page older than the
-            // coordinate fields sends no weather_lat at all, and treating that
-            // as "clear the pin" silently wiped a pinned location every time
-            // such a tab hit Save. Only an explicit value changes anything;
-            // the portal sends 0 deliberately when the field is emptied.
+            if (doc["ss_style"].is<int>()) {
+              int st = doc["ss_style"].as<int>();
+              if (st >= 0 && st <= 3) {
+                screensaverStyle = st;
+                preferences.putInt("ss_style", screensaverStyle);
+                invalidate_screensaver_build();
+              }
+            }
+            if (doc["home_layout"].is<int>()) {
+              int hl = doc["home_layout"].as<int>();
+              if (hl == 0 || hl == 1) {
+                homeLayoutStyle = hl;
+                preferences.putInt("home_layout", homeLayoutStyle);
+              }
+            }
+            if (doc["haptic"].is<bool>()) {
+              hapticEnabled = doc["haptic"].as<bool>();
+              preferences.putBool("haptic", hapticEnabled);
+            }
+            if (doc["ss_timeout"].is<int>()) {
+              int secs = doc["ss_timeout"].as<int>();
+              if (secs <= 0) secs = 0;
+              else if (secs < 30) secs = 30;
+              else if (secs > 600) secs = 600;
+              screensaverTimeoutMs = (unsigned long)secs * 1000UL;
+              preferences.putULong("ss_timeout", screensaverTimeoutMs);
+            }
+
             if (doc["weather_lat"].is<float>() || doc["weather_lon"].is<float>()) {
               float w_lat = doc["weather_lat"] | 0.0f;
               float w_lon = doc["weather_lon"] | 0.0f;
@@ -394,19 +434,27 @@ void web_server_init() {
               Serial.println("[WEB] No coordinates in payload — keeping stored pin");
             }
             preferences.end();
+
+            if (!screensaverActive) {
+              hal_lcd_set_brightness(displayBrightness);
+            }
+            uiGridRefreshPending = true;
+
             request->send(200, "text/plain", "OK");
-            Serial.println("[WEB] Settings saved — restarting now...");
-            Serial.flush();
-            delay(300);
-            ESP.restart();
+            if (!noRestart) {
+              Serial.println("[WEB] Settings saved — scheduling restart...");
+              pending_ota_reboot = true;
+              ota_reboot_time = millis();
+            } else {
+              Serial.println("[WEB] Settings saved (no restart)");
+            }
           } else {
             request->send(200, "text/plain", "OK");
-            pending_ota_reboot = true;
-            ota_reboot_time = millis();
-            Serial.println("[WEB] Generic save path — restarting now...");
-            Serial.flush();
-            delay(300);
-            ESP.restart();
+            if (!noRestart) {
+              pending_ota_reboot = true;
+              ota_reboot_time = millis();
+              Serial.println("[WEB] Generic save path — scheduling restart...");
+            }
           }
         });
       });
@@ -469,7 +517,7 @@ void web_server_init() {
           return;
         bool shouldReboot = !Update.hasError();
         AsyncWebServerResponse *response = request->beginResponse(
-            200, "text/plain", shouldReboot ? "OK" : "FAIL");
+            shouldReboot ? 200 : 500, "text/plain", shouldReboot ? "OK" : "FAIL");
         response->addHeader("Connection", "close");
         request->send(response);
         
@@ -553,9 +601,11 @@ void web_server_init() {
           return;
         }
         int secs = doc["ss_timeout"] | 120;
-        if (secs < 30)
+        if (secs <= 0)
+          secs = 0; // Never
+        else if (secs < 30)
           secs = 30;
-        if (secs > 600)
+        else if (secs > 600)
           secs = 600;
         screensaverTimeoutMs = (unsigned long)secs * 1000UL;
         preferences.begin(NVS_NAMESPACE, false);
@@ -621,10 +671,16 @@ void web_server_init() {
     JsonDocument doc(&psramAllocator);
     doc["uptime_sec"] = millis() / 1000;
     doc["free_heap"] = ESP.getFreeHeap();
+    doc["heap_total"] = ESP.getHeapSize();
     doc["free_psram"] = ESP.getFreePsram();
+    doc["psram_total"] = ESP.getPsramSize();
     doc["wifi_rssi"] = WiFi.RSSI();
     doc["ip"] = WiFi.localIP().toString();
     doc["mac"] = WiFi.macAddress();
+    doc["fw_version"] = FW_VERSION;
+    doc["mqtt_connected"] = (bool)isMqttConnected;
+    doc["mqtt_server"] = mqtt_server_ip;
+    doc["chip_temp"] = temperatureRead();
 
     // Calculate littleFS usage
     doc["fs_total"] = LittleFS.totalBytes();
@@ -710,8 +766,9 @@ void web_server_init() {
             request->send(507, "text/plain", "Storage Error");
             return;
           }
-          Serial.printf("[WEB] %d rooms saved — restart to re-subscribe\n",
-                        updated);
+          mqttRoomSubPending = true;
+          uiGridRefreshPending = true;
+          Serial.printf("[WEB] %d rooms saved — subscribing live\n", updated);
           request->send(200, "text/plain", "OK");
         });
       });
@@ -751,6 +808,7 @@ void web_server_init() {
           }
           int n = scenesFromJson(doc["scenes"]);
           saveScenes();
+          uiGridRefreshPending = true;
           Serial.printf("[WEB] %d scenes saved\n", n);
           request->send(200, "text/plain", "OK");
         });
@@ -791,14 +849,16 @@ void web_server_init() {
           }
           int n = schedulesFromJson(doc["schedules"]);
           saveSchedules();
+          uiGridRefreshPending = true;
           Serial.printf("[WEB] %d schedules saved\n", n);
           request->send(200, "text/plain", "OK");
         });
       });
 
   // Language API — serve translations as JSON for web portal i18n
+  // Does not set webActivityDetected so leaving a browser tab open does not
+  // block the panel screensaver.
   server.on("/api/lang", HTTP_GET, [](AsyncWebServerRequest *request) {
-    webActivityDetected = true;
     if (!web_require_auth(request))
       return;
     // Try to serve the JSON file directly from LittleFS
@@ -816,33 +876,36 @@ void web_server_init() {
   });
 
   // Set language preference - POST /api/lang/set with {code: "th"} or {code: "en"}
-  server.on("/api/lang/set", HTTP_POST, [](AsyncWebServerRequest *request) {
-    webActivityDetected = true;
-    if (!web_require_auth(request))
-      return;
-    
-    if (request->hasParam("plain", true)) {
-      String body = request->arg("plain");
-      StaticJsonDocument<64> doc;
-      if (deserializeJson(doc, body) == DeserializationError::Ok && doc.containsKey("code")) {
-        const char *code = doc["code"];
-        if ((strcmp(code, "th") == 0 || strcmp(code, "en") == 0)) {
-          lang_load(code);
-          // Update global language state
-          strncpy(currentLang, code, sizeof(currentLang) - 1);
-          currentLang[sizeof(currentLang) - 1] = '\0';
-          // Persist preference - use same namespace as loadSettings()
-          Preferences prefs;
-          prefs.begin(NVS_NAMESPACE, false);
-          prefs.putString("lang", String(code));
-          prefs.end();
-          request->send(200, "application/json", "{\"ok\":true}");
+  server.on(
+      "/api/lang/set", HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        if (!web_require_auth(request))
           return;
-        }
-      }
-    }
-    request->send(400, "application/json", "{\"error\":\"Invalid language code\"}");
-  });
+      },
+      NULL,
+      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
+         size_t index, size_t total) {
+        if (!web_authed(request))
+          return;
+        web_collect_json_body(
+            request, data, len, index, total, 256, "/api/lang/set",
+            [request](JsonDocument &doc) {
+          const char *code = doc["code"] | "";
+          if (strcmp(code, "th") == 0 || strcmp(code, "en") == 0) {
+            strncpy(currentLang, code, sizeof(currentLang) - 1);
+            currentLang[sizeof(currentLang) - 1] = '\0';
+            Preferences prefs;
+            prefs.begin(NVS_NAMESPACE, false);
+            prefs.putString("lang", String(code));
+            prefs.end();
+            // Let Core 1 reload translations & refresh LVGL safely
+            uiLangRefreshPending = true;
+            request->send(200, "application/json", "{\"ok\":true}");
+            return;
+          }
+          request->send(400, "application/json", "{\"error\":\"Invalid language code\"}");
+        });
+      });
 
   // Language file upload — POST /api/lang/upload?code=th
   // Allows uploading lang_xx.json without reflashing LittleFS
@@ -855,6 +918,8 @@ void web_server_init() {
       },
       [](AsyncWebServerRequest *request, const String &filename, size_t index,
          uint8_t *data, size_t len, bool final) {
+        if (!web_authed(request))
+          return;
         static File langFile;
         if (index == 0) {
           String code = request->hasParam("code") ? request->getParam("code")->value() : "th";
@@ -906,16 +971,18 @@ void web_server_init() {
             request, data, len, index, total, 512, "/api/stock-config",
             [request](JsonDocument &doc) {
           stockEnabled = doc["enabled"] | false;
-          // Empty fields leave the stored value alone.
-          auto copyStr = [](const char *src, char *dst, size_t dsz) {
-            if (src && strlen(src) > 0) {
-              strncpy(dst, src, dsz - 1);
+          // Allow explicitly clearing a symbol to empty string.
+          auto copyStr = [](JsonVariantConst v, char *dst, size_t dsz) {
+            if (v.is<const char *>()) {
+              String s = v.as<const char *>();
+              s.trim();
+              strncpy(dst, s.c_str(), dsz - 1);
               dst[dsz - 1] = '\0';
             }
           };
-          copyStr(doc["symbol0"] | "", stockSymbols[0], sizeof(stockSymbols[0]));
-          copyStr(doc["symbol1"] | "", stockSymbols[1], sizeof(stockSymbols[1]));
-          copyStr(doc["symbol2"] | "", stockSymbols[2], sizeof(stockSymbols[2]));
+          copyStr(doc["symbol0"], stockSymbols[0], sizeof(stockSymbols[0]));
+          copyStr(doc["symbol1"], stockSymbols[1], sizeof(stockSymbols[1]));
+          copyStr(doc["symbol2"], stockSymbols[2], sizeof(stockSymbols[2]));
           const char *newKey = doc["api_key"] | "";
           if (newKey && strlen(newKey) > 0 && strcmp(newKey, "********") != 0) {
             strncpy(stockApiKey, newKey, sizeof(stockApiKey) - 1);
@@ -929,6 +996,102 @@ void web_server_init() {
           Serial.printf("[WEB] Stock config saved: enabled=%d s0=%s\n",
                         stockEnabled, stockSymbols[0]);
           request->send(200, "text/plain", "OK");
+        });
+      });
+
+  // Lightweight health check (unauthenticated, no sensitive data) so the portal
+  // can detect reconnect after a reboot even if web_user/web_pass changed.
+  server.on("/api/health", HTTP_GET, [](AsyncWebServerRequest *request) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "{\"ok\":true,\"fw\":\"%s\"}", FW_VERSION);
+    AsyncWebServerResponse *r = request->beginResponse(200, "application/json", buf);
+    r->addHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    request->send(r);
+  });
+
+  // Standalone restart endpoint
+  server.on("/api/restart", HTTP_POST, [](AsyncWebServerRequest *request) {
+    if (!web_require_auth(request))
+      return;
+    request->send(200, "text/plain", "OK");
+    pending_ota_reboot = true;
+    ota_reboot_time = millis();
+    Serial.println("[WEB] Manual restart requested");
+  });
+
+  // Test / Toggle a device directly from the Web Portal (thread-safe on Core 0)
+  server.on(
+      "/api/device/test", HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        if (!web_require_auth(request))
+          return;
+      },
+      NULL,
+      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
+         size_t index, size_t total) {
+        if (!web_authed(request))
+          return;
+        web_collect_json_body(
+            request, data, len, index, total, 256, "/api/device/test",
+            [request](JsonDocument &doc) {
+          int idx = doc["index"] | -1;
+          if (idx < 0 || idx >= deviceCount) {
+            request->send(404, "application/json", "{\"error\":\"Device not found\"}");
+            return;
+          }
+          if (xSemaphoreTake(devices_mux, pdMS_TO_TICKS(300)) != pdTRUE) {
+            request->send(503, "application/json", "{\"error\":\"Busy\"}");
+            return;
+          }
+          Device &d = devices[idx];
+          bool newState = doc["state"].is<bool>() ? doc["state"].as<bool>() : !d.status;
+          d.updateState(newState);
+          d.markToggled();
+          deviceStatesDirty = true;
+          const char *payload = newState ? "ON" : "OFF";
+          if (d.cmnd_topic[0]) mqtt_publish_string(d.cmnd_topic, payload);
+          if (d.state_topic[0]) mqtt_publish_string(d.state_topic, payload);
+          if (d.dev_type == DEV_FAN) {
+            int spd = newState ? (d.brightness > 0 ? d.brightness : 1) : 0;
+            d.brightness = spd;
+            char sb[8];
+            snprintf(sb, sizeof(sb), "%d", spd);
+            if (d.dimmer_topic[0]) mqtt_publish_string(d.dimmer_topic, sb);
+          }
+          bool st = d.status;
+          int br = d.brightness;
+          xSemaphoreGive(devices_mux);
+
+          uiGridRefreshPending = true;
+          char resp[96];
+          snprintf(resp, sizeof(resp), "{\"ok\":true,\"status\":%s,\"brightness\":%d}",
+                   st ? "true" : "false", br);
+          request->send(200, "application/json", resp);
+        });
+      });
+
+  // Execute a scene directly from the Web Portal
+  server.on(
+      "/api/scene/run", HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        if (!web_require_auth(request))
+          return;
+      },
+      NULL,
+      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
+         size_t index, size_t total) {
+        if (!web_authed(request))
+          return;
+        web_collect_json_body(
+            request, data, len, index, total, 256, "/api/scene/run",
+            [request](JsonDocument &doc) {
+          int idx = doc["index"] | -1;
+          if (idx < 0 || idx >= sceneCount) {
+            request->send(404, "application/json", "{\"error\":\"Scene not found\"}");
+            return;
+          }
+          executeScene(idx, false);
+          request->send(200, "application/json", "{\"ok\":true}");
         });
       });
 

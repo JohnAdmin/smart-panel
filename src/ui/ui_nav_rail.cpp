@@ -82,6 +82,7 @@ static void nav_btn_cb(lv_event_t *e) {
       lv_scr_load_anim(ui_ScreenMain, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, false);
     break;
   case UI_NAV_SETTINGS:
+    ui_nav_rail_set_active(UI_NAV_SETTINGS);
     build_settings_screen();
     lv_scr_load_anim(ui_ScreenSettings, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, false);
     break;

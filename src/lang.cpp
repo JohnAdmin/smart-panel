@@ -18,6 +18,7 @@ static const char *defaults[LANG_KEY_COUNT] = {
   [L_ON]            = "On",
   [L_OFF]           = "Off",
   [L_SAVE]          = "Save",
+  [L_SAVED]         = "Saved",
   [L_CANCEL]        = "Cancel",
   [L_DELETE]        = "Delete",
   [L_BACK]          = "Back",
@@ -77,6 +78,7 @@ static const char *defaults[LANG_KEY_COUNT] = {
   [L_SYSTEM]        = "System",
   [L_MANAGE]        = "Manage",
   [L_HOME_LAYOUT]   = "Home Layout",
+  [L_TILE_SIZE]     = "Tile Size",
   [L_LAYOUT_GRID]   = "Grid",
   [L_LAYOUT_LIST]   = "List",
   [L_WALLPAPER]     = "Wallpaper",
@@ -96,6 +98,7 @@ static const char *defaults[LANG_KEY_COUNT] = {
   [L_EDIT_DEVICE]   = "Edit Device",
   [L_DEVICE_NAME]   = "Device Name",
   [L_DEVICE_NAME_HINT] = "e.g. Desk Light",
+  [L_ROOM]          = "Room",
   [L_STATE_TOPIC]   = "State Topic (getOn)",
   [L_STATE_TOPIC_HINT] = "homebridge/name/stat",
   [L_CMD_TOPIC]     = "Command Topic (setOn)",
@@ -231,7 +234,7 @@ static const char *overrides[LANG_KEY_COUNT] = {};
 
 // Key name map (for JSON field matching)
 static const char *key_names[LANG_KEY_COUNT] = {
-  [L_ON]="on", [L_OFF]="off", [L_SAVE]="save", [L_CANCEL]="cancel",
+  [L_ON]="on", [L_OFF]="off", [L_SAVE]="save", [L_SAVED]="saved", [L_CANCEL]="cancel",
   [L_DELETE]="delete", [L_BACK]="back", [L_YES]="yes", [L_NO]="no",
   [L_OK]="ok", [L_ADD]="add", [L_EDIT]="edit", [L_CONNECTED]="connected",
   [L_DISCONNECTED]="disconnected", [L_LOADING]="loading",
@@ -256,7 +259,7 @@ static const char *key_names[LANG_KEY_COUNT] = {
   [L_1_MIN]="1_min", [L_2_MIN]="2_min", [L_5_MIN]="5_min",
   [L_NEVER]="never", [L_RESET_PASS]="reset_pass", [L_LANGUAGE]="language",
   [L_HAPTIC]="haptic", [L_DISPLAY]="display", [L_SYSTEM]="system",
-  [L_MANAGE]="manage", [L_HOME_LAYOUT]="home_layout",
+  [L_MANAGE]="manage", [L_HOME_LAYOUT]="home_layout", [L_TILE_SIZE]="tile_size",
   [L_LAYOUT_GRID]="layout_grid", [L_LAYOUT_LIST]="layout_list",
   [L_WALLPAPER]="wallpaper",
 
@@ -267,7 +270,7 @@ static const char *key_names[LANG_KEY_COUNT] = {
   [L_UPDATING]="updating",
   [L_DEVICES]="devices", [L_NEW_DEVICE]="new_device",
   [L_EDIT_DEVICE]="edit_device", [L_DEVICE_NAME]="device_name",
-  [L_DEVICE_NAME_HINT]="device_name_hint",
+  [L_DEVICE_NAME_HINT]="device_name_hint", [L_ROOM]="room",
   [L_STATE_TOPIC]="state_topic", [L_STATE_TOPIC_HINT]="state_topic_hint",
   [L_CMD_TOPIC]="cmd_topic", [L_CMD_TOPIC_HINT]="cmd_topic_hint",
   [L_DIMMER_TOPIC]="dimmer_topic", [L_DIMMER_TOPIC_HINT]="dimmer_topic_hint",

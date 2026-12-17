@@ -186,23 +186,21 @@ void btn_toggle_event_cb(lv_event_t *e) {
       toggle_device(idx);
   } else if (code == LV_EVENT_LONG_PRESSED) {
     // Only dimmers get the brightness modal. Fans and ACs also use the level
-    // channel, but their tiles carry their own control and the modal's 0-100
-    // slider would be meaningless for a speed or a setpoint.
+    // channel, but their tiles carry their own inline control.
     if (devices[idx].dev_type == DEV_DIMMER &&
-        devices[idx].dimmer_topic[0] != '\0') {
+        (devices[idx].dimmer_topic[0] != '\0' ||
+         devices[idx].cmnd_topic[0] != '\0')) {
       build_dimmer_modal(idx);
     }
   }
 }
 
-void scene_btn_event_cb(lv_event_t *e) {
-  int scene_id = (int)(ptrdiff_t)lv_event_get_user_data(e);
-  if (scene_id == 0) {
-    // Leave Mode
-    mqtt_publish_string("sc01/scene/leave", "1");
-  } else if (scene_id == 1) {
-    // Home Mode
-    mqtt_publish_string("sc01/scene/home", "1");
+static void dimmer_bar_click_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+  hal_note_tile_event();
+  int idx = (int)(ptrdiff_t)lv_event_get_user_data(e);
+  if (idx >= 0 && idx < deviceCount) {
+    build_dimmer_modal(idx);
   }
 }
 
@@ -224,8 +222,12 @@ static void all_off_msgbox_cb(lv_event_t *e) {
   lv_obj_t *mbox = lv_event_get_current_target(e);
   if (lv_msgbox_get_active_btn(mbox) == 0 && s_pending_off_armed) { // Yes
     for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
-      if (device_in_off_scope(i, s_pending_off_room) && devices[i].status)
-        toggle_device(i);
+      if (device_in_off_scope(i, s_pending_off_room) && devices[i].status) {
+        if (devices[i].dev_type == DEV_FAN)
+          set_device_level(i, 0);
+        else
+          toggle_device(i);
+      }
     }
   }
   s_pending_off_room[0] = '\0';
@@ -285,23 +287,26 @@ static lv_obj_t *device_ctrl[MAX_DEVICES] = {NULL};
 static const char *s_fan_map[5] = {"Off", "1", "2", "3", ""};
 
 static void fan_speed_cb(lv_event_t *e) {
+  hal_note_tile_event();
   int idx = (int)(ptrdiff_t)lv_event_get_user_data(e);
   set_device_level(idx, lv_btnmatrix_get_selected_btn(lv_event_get_target(e)));
 }
 
 static void ac_step_cb(lv_event_t *e) {
+  hal_note_tile_event();
   // user_data packs the device index and the direction: idx*2 + (up ? 1 : 0)
   const int packed = (int)(ptrdiff_t)lv_event_get_user_data(e);
   const int idx = packed >> 1;
   if (idx < 0 || idx >= deviceCount) return;
-  set_device_level(idx, devices[idx].brightness + ((packed & 1) ? 1 : -1));
+  int cur = devices[idx].clampLevel(devices[idx].brightness);
+  set_device_level(idx, cur + ((packed & 1) ? 1 : -1));
 }
 
-// Small square stepper button for the AC setpoint.
+// Stepper button for the AC setpoint (sized for comfortable finger hits).
 static void ac_step_btn(lv_obj_t *parent, const char *glyph, lv_align_t align,
                         int packed) {
   lv_obj_t *b = lv_btn_create(parent);
-  lv_obj_set_size(b, 30, 22);
+  lv_obj_set_size(b, 36, 26);
   lv_obj_align(b, align, 0, 0);
   lv_obj_set_style_radius(b, 6, 0);
   lv_obj_set_style_shadow_width(b, 0, 0);
@@ -411,23 +416,34 @@ static lv_obj_t *create_device_tile(lv_obj_t *parent, int idx, int tile_w,
 
   switch (dev.dev_type) {
   case DEV_DIMMER: {
-    // The bar is what tells you the tile has a level at all — long-pressing to
-    // open the brightness modal is otherwise an invisible gesture.
-    level_bar = lv_bar_create(tile);
-    lv_obj_set_size(level_bar, inner_w, 4);
-    lv_obj_align(level_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+    // Tappable bottom zone + 6 px bar so users can open the brightness modal
+    // with a single tap on the bar (in addition to long-pressing the tile).
+    lv_obj_t *hit = lv_obj_create(tile);
+    lv_obj_set_size(hit, inner_w, 22);
+    lv_obj_align(hit, LV_ALIGN_BOTTOM_MID, 0, 2);
+    lv_obj_set_style_bg_opa(hit, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(hit, 0, 0);
+    lv_obj_set_style_pad_all(hit, 0, 0);
+    lv_obj_clear_flag(hit, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(hit, dimmer_bar_click_cb, LV_EVENT_CLICKED,
+                        (void *)(ptrdiff_t)idx);
+
+    level_bar = lv_bar_create(hit);
+    lv_obj_set_size(level_bar, inner_w, 6);
+    lv_obj_align(level_bar, LV_ALIGN_BOTTOM_MID, 0, -2);
     lv_bar_set_range(level_bar, 0, 100);
     lv_bar_set_value(level_bar, dev.brightness, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(level_bar, lv_color_hex(CLR_HEX_SURFACE_2), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(level_bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(level_bar, 2, LV_PART_MAIN);
+    lv_obj_set_style_radius(level_bar, 3, LV_PART_MAIN);
     lv_obj_set_style_bg_color(level_bar, lv_color_hex(CLR_HEX_ACCENT), LV_PART_INDICATOR);
-    lv_obj_set_style_radius(level_bar, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(level_bar, 3, LV_PART_INDICATOR);
     lv_obj_add_flag(level_bar, LV_OBJ_FLAG_EVENT_BUBBLE);
     break;
   }
   case DEV_FAN: {
-    lv_obj_t *bm = ui_create_segmented(tile, s_fan_map, inner_w, 20,
+    lv_obj_t *bm = ui_create_segmented(tile, s_fan_map, inner_w, 26,
                                        devices[idx].clampLevel(dev.brightness),
                                        fan_speed_cb, (void *)(ptrdiff_t)idx);
     lv_obj_align(bm, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -436,7 +452,7 @@ static lv_obj_t *create_device_tile(lv_obj_t *parent, int idx, int tile_w,
   }
   case DEV_AC: {
     lv_obj_t *bar = lv_obj_create(tile);
-    lv_obj_set_size(bar, inner_w, 22);
+    lv_obj_set_size(bar, inner_w, 26);
     lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(bar, 0, 0);
@@ -577,7 +593,7 @@ static void refresh_home_cards() {
 // so unlike a device state change there is no widget to poke — the cards have
 // to be rebuilt. Only worth doing while Home is actually on screen.
 void ui_refresh_home_climate() {
-  if (s_view == VIEW_HOME) rebuild_grid();
+  if (s_view == VIEW_HOME || s_view == VIEW_SENSORS) rebuild_grid();
 }
 
 // ========================================================
@@ -603,11 +619,17 @@ static void back_to_home_cb(lv_event_t *e) {
 // lands.
 static void room_switch_cb(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
+  hal_note_tile_event();
   const int view_id = (int)(intptr_t)lv_event_get_user_data(e);
   const bool want_on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
   for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
     if (!device_in_view(i, view_id)) continue;
-    if (devices[i].status != want_on) toggle_device(i);
+    if (devices[i].status != want_on) {
+      if (devices[i].dev_type == DEV_FAN)
+        set_device_level(i, want_on ? 1 : 0);
+      else
+        toggle_device(i);
+    }
   }
 }
 
@@ -693,11 +715,11 @@ static void create_room_card(lv_obj_t *parent, int view_id, const char *name,
   home_card_track(view_id, icon, dot, sub, NULL);
 }
 
-// List layout: a 42 px row per room, carrying a whole-room switch.
+// List layout: a 48 px row per room, carrying room climate + a whole-room switch.
 static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
                             int icon_type) {
   lv_obj_t *row = lv_obj_create(parent);
-  lv_obj_set_size(row, LV_PCT(100), UI_ROOM_ROW_H);
+  lv_obj_set_size(row, LV_PCT(100), 48);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS);
   lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_bg_color(row, lv_color_hex(CLR_HEX_SURFACE_1), 0);
@@ -714,38 +736,44 @@ static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
   lv_obj_t *icon = lv_label_create(row);
   lv_label_set_text(icon, getIconSymbol(icon_type));
   lv_obj_set_style_text_font(icon, &material_icons_font, 0);
-  lv_obj_align(icon, LV_ALIGN_LEFT_MID, 10, 0);
+  lv_obj_align(icon, LV_ALIGN_LEFT_MID, 12, 0);
   lv_obj_add_flag(icon, LV_OBJ_FLAG_EVENT_BUBBLE);
+
+  const bool has_climate =
+      (view_id >= 0 && view_id < roomCount && rooms[view_id].climateValid);
+  const int text_w = has_climate ? 170 : 230;
 
   lv_obj_t *nm = lv_label_create(row);
   lv_label_set_text(nm, name);
   lv_obj_set_style_text_font(nm, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(nm, lv_color_hex(CLR_HEX_TEXT_HI), 0);
   lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(nm, 210);
-  lv_obj_align(nm, LV_ALIGN_LEFT_MID, 44, -8);
+  lv_obj_set_width(nm, text_w);
+  lv_obj_align(nm, LV_ALIGN_LEFT_MID, 46, -8);
   lv_obj_add_flag(nm, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   lv_obj_t *sub = lv_label_create(row);
   lv_obj_set_style_text_font(sub, &lv_font_montserrat_12, 0);
   lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(sub, 210);
-  lv_obj_align(sub, LV_ALIGN_LEFT_MID, 44, 9);
+  lv_obj_set_width(sub, text_w);
+  lv_obj_align(sub, LV_ALIGN_LEFT_MID, 46, 9);
   lv_obj_add_flag(sub, LV_OBJ_FLAG_EVENT_BUBBLE);
 
-  // Whole-room switch. It sits before the chevron so the row still opens the
-  // room when tapped anywhere else.
+  if (has_climate) {
+    lv_obj_t *clim = lv_label_create(row);
+    lv_label_set_text_fmt(clim, "%.1f\xC2\xB0 %d%%", rooms[view_id].temp,
+                          rooms[view_id].hum);
+    lv_obj_set_style_text_font(clim, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(clim, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
+    lv_obj_align(clim, LV_ALIGN_RIGHT_MID, -88, 0);
+    lv_obj_add_flag(clim, LV_OBJ_FLAG_EVENT_BUBBLE);
+  }
+
+  // Whole-room switch (44x24, standard styled, clear gap from chevron)
   lv_obj_t *sw = lv_switch_create(row);
-  lv_obj_set_size(sw, 34, 19);
-  lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -32, 0);
-  lv_obj_set_style_bg_color(sw, lv_color_hex(CLR_HEX_SURFACE_2), LV_PART_MAIN);
-  lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_set_style_border_color(sw, lv_color_hex(CLR_HEX_HAIRLINE), LV_PART_MAIN);
-  lv_obj_set_style_border_width(sw, 1, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(sw, lv_color_hex(CLR_HEX_ACCENT),
-                            LV_PART_INDICATOR | LV_STATE_CHECKED);
-  lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_CHECKED);
-  lv_obj_set_style_bg_color(sw, lv_color_white(), LV_PART_KNOB);
+  lv_obj_set_size(sw, 44, 24);
+  lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -34, 0);
+  ui_style_switch(sw);
   lv_obj_add_event_cb(sw, room_switch_cb, LV_EVENT_VALUE_CHANGED,
                       (void *)(intptr_t)view_id);
 
@@ -863,7 +891,29 @@ static void build_home_view() {
     return;
   }
 
-  if (!list_layout) create_all_off_card(c);
+  if (!list_layout) {
+    create_all_off_card(c);
+  } else {
+    // Provide house-wide All OFF in List layout too for parity with Grid mode.
+    lv_obj_t *off_row = lv_obj_create(c);
+    lv_obj_set_size(off_row, LV_PCT(100), 40);
+    lv_obj_clear_flag(off_row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(off_row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(off_row, lv_color_hex(CLR_HEX_DANGER), 0);
+    lv_obj_set_style_bg_opa(off_row, LV_OPA_20, 0);
+    lv_obj_set_style_bg_opa(off_row, LV_OPA_40, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(off_row, lv_color_hex(CLR_HEX_DANGER), 0);
+    lv_obj_set_style_border_width(off_row, 1, 0);
+    lv_obj_set_style_border_opa(off_row, LV_OPA_70, 0);
+    lv_obj_set_style_radius(off_row, 10, 0);
+    lv_obj_set_style_shadow_width(off_row, 0, 0);
+    lv_obj_add_event_cb(off_row, room_all_off_cb, LV_EVENT_CLICKED, (void *)"");
+    lv_obj_t *ol = lv_label_create(off_row);
+    lv_label_set_text_fmt(ol, LV_SYMBOL_POWER "  %s", L(L_ALL_OFF));
+    lv_obj_set_style_text_font(ol, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(ol, lv_color_hex(CLR_HEX_DANGER_HI), 0);
+    lv_obj_center(ol);
+  }
 }
 
 // ========================================================
@@ -876,14 +926,14 @@ static void build_device_view(int view_id) {
 
   // ── Sub-header: back, device count, room-wide off ──
   lv_obj_t *bar = lv_obj_create(main_body_container);
-  lv_obj_set_size(bar, LV_PCT(100), 34);
+  lv_obj_set_size(bar, LV_PCT(100), 38);
   lv_obj_align(bar, LV_ALIGN_TOP_MID, 0, 0);
   lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(bar, 0, 0);
   lv_obj_set_style_pad_all(bar, 0, 0);
   lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-  lv_obj_t *back = ui_create_pill_btn(bar, 30, 26, LV_SYMBOL_LEFT,
+  lv_obj_t *back = ui_create_pill_btn(bar, 38, 30, LV_SYMBOL_LEFT,
                                       lv_color_hex(CLR_HEX_TEXT_HI),
                                       back_to_home_cb, NULL, LV_EVENT_CLICKED);
   lv_obj_align(back, LV_ALIGN_LEFT_MID, UI_CONTENT_PAD, 0);
@@ -894,13 +944,13 @@ static void build_device_view(int view_id) {
   lv_label_set_text_fmt(cnt, "%d %s", total, L(L_DEVICES));
   lv_obj_set_style_text_font(cnt, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(cnt, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
-  lv_obj_align(cnt, LV_ALIGN_LEFT_MID, UI_CONTENT_PAD + 40, 0);
+  lv_obj_align(cnt, LV_ALIGN_LEFT_MID, UI_CONTENT_PAD + 48, 0);
 
   // Outlined rather than filled — a destructive action should not be the
   // loudest thing in the room.
   if (!favourites) {
     lv_obj_t *off_btn = lv_btn_create(bar);
-    lv_obj_set_size(off_btn, LV_SIZE_CONTENT, 26);
+    lv_obj_set_size(off_btn, LV_SIZE_CONTENT, 30);
     lv_obj_align(off_btn, LV_ALIGN_RIGHT_MID, -UI_CONTENT_PAD, 0);
     lv_obj_set_style_bg_color(off_btn, lv_color_hex(CLR_HEX_DANGER), 0);
     lv_obj_set_style_bg_opa(off_btn, LV_OPA_20, 0);
@@ -910,7 +960,7 @@ static void build_device_view(int view_id) {
     lv_obj_set_style_shadow_width(off_btn, 0, 0);
     lv_obj_set_style_radius(off_btn, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_pad_hor(off_btn, 12, 0);
-    lv_obj_set_style_pad_ver(off_btn, 2, 0);
+    lv_obj_set_style_pad_ver(off_btn, 4, 0);
     lv_obj_set_style_bg_opa(off_btn, LV_OPA_50, LV_STATE_PRESSED);
     lv_obj_add_event_cb(off_btn, room_all_off_cb, LV_EVENT_CLICKED,
                         (void *)rooms[view_id].name);
@@ -923,7 +973,7 @@ static void build_device_view(int view_id) {
 
   // ── Tile grid ──
   lv_obj_t *grid = lv_obj_create(main_body_container);
-  lv_obj_set_size(grid, LV_PCT(100), UI_CONTENT_H - 34);
+  lv_obj_set_size(grid, LV_PCT(100), UI_CONTENT_H - 38);
   lv_obj_align(grid, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(grid, 0, 0);
@@ -971,15 +1021,19 @@ static void tab_switch_cb(lv_event_t *e) {
   ui_show_main_view((int)(intptr_t)lv_event_get_user_data(e));
 }
 
-// One pill in the tab row. Selected is an accent tint with an accent outline —
-// the same restraint as the nav rail, so a chosen tab never reads as a lit
-// device the way a solid accent fill would.
+static void open_scene_mgr_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+  build_scene_list_screen();
+  lv_scr_load_anim(ui_ScreenScenes, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, false);
+}
+
+// One pill in the tab row. Enlarged to 28 px tall for reliable finger hits.
 static void tab_pill(lv_obj_t *row, const char *text, int x, bool active,
                      int view_id) {
   lv_obj_t *btn = lv_btn_create(row);
-  lv_obj_set_size(btn, 92, 22);
+  lv_obj_set_size(btn, 104, 28);
   lv_obj_align(btn, LV_ALIGN_LEFT_MID, x, 0);
-  lv_obj_set_style_radius(btn, 7, 0);
+  lv_obj_set_style_radius(btn, 8, 0);
   lv_obj_set_style_shadow_width(btn, 0, 0);
   lv_obj_set_style_pad_all(btn, 0, 0);
   lv_obj_set_style_bg_color(btn, lv_color_hex(CLR_HEX_ACCENT), 0);
@@ -1000,26 +1054,35 @@ static void tab_pill(lv_obj_t *row, const char *text, int x, bool active,
   lv_obj_center(lbl);
 }
 
-// Builds the 30 px tab row and returns the container the tab body goes in.
+// Builds the 36 px tab row and returns the container the tab body goes in.
 static lv_obj_t *build_tabbed_shell(int active_view) {
   ui_set_header_title(active_view == UI_VIEW_SCENES ? L(L_SCENES)
                                                     : L(L_SCHEDULES));
 
   lv_obj_t *row = lv_obj_create(main_body_container);
-  lv_obj_set_size(row, LV_PCT(100), 30);
+  lv_obj_set_size(row, LV_PCT(100), 36);
   lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 0);
   lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(row, 0, 0);
   lv_obj_set_style_pad_all(row, 0, 0);
   lv_obj_set_style_pad_left(row, UI_CONTENT_PAD, 0);
+  lv_obj_set_style_pad_right(row, UI_CONTENT_PAD, 0);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
   tab_pill(row, L(L_SCENES), 0, active_view == UI_VIEW_SCENES, UI_VIEW_SCENES);
-  tab_pill(row, L(L_SCHEDULES), 98, active_view == UI_VIEW_SCHEDULE,
+  tab_pill(row, L(L_SCHEDULES), 110, active_view == UI_VIEW_SCHEDULE,
            UI_VIEW_SCHEDULE);
 
+  if (active_view == UI_VIEW_SCENES) {
+    lv_obj_t *add_btn = ui_create_pill_btn(row, 36, 28, LV_SYMBOL_PLUS,
+                                           lv_color_hex(CLR_HEX_ACCENT),
+                                           open_scene_mgr_cb, NULL,
+                                           LV_EVENT_CLICKED);
+    lv_obj_align(add_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+  }
+
   lv_obj_t *body = lv_obj_create(main_body_container);
-  lv_obj_set_size(body, LV_PCT(100), UI_CONTENT_H - 30);
+  lv_obj_set_size(body, LV_PCT(100), UI_CONTENT_H - 36);
   lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(body, 0, 0);
@@ -1100,13 +1163,14 @@ static void sensor_stat_card(lv_obj_t *parent, int w, const char *label,
 
   lv_obj_t *v = lv_label_create(card);
   lv_label_set_text(v, value);
-  lv_obj_set_style_text_font(v, &lv_font_montserrat_18, 0);
+  lv_obj_set_style_text_font(v, sub ? &lv_font_montserrat_16 : &lv_font_montserrat_18, 0);
   lv_obj_set_style_text_color(v, value_color, 0);
   lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
   lv_obj_set_width(v, w - 20);
-  lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_align(v, sub ? LV_ALIGN_LEFT_MID : LV_ALIGN_BOTTOM_LEFT, 0, sub ? 2 : 0);
 
-  // The AQI band name sits under its number; the other cards pass NULL.
+  // Stack the AQI band cleanly below the number so narrow 4-card layouts never
+  // collide on the same baseline.
   if (sub) {
     lv_obj_t *s = lv_label_create(card);
     lv_label_set_text(s, sub);
@@ -1114,8 +1178,7 @@ static void sensor_stat_card(lv_obj_t *parent, int w, const char *label,
     lv_obj_set_style_text_color(s, value_color, 0);
     lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
     lv_obj_set_width(s, w - 20);
-    lv_obj_set_style_text_align(s, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(s, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 0, 2);
   }
 }
 
@@ -1135,18 +1198,21 @@ static const char *aqi_band(int aqi, lv_color_t *color) {
 // "not measured here", which is more useful than hiding the room.
 static void sensor_room_row(lv_obj_t *parent, int room_idx, bool last) {
   lv_obj_t *row = lv_obj_create(parent);
-  lv_obj_set_size(row, LV_PCT(100), 31);
+  lv_obj_set_size(row, LV_PCT(100), 34);
   lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_radius(row, 0, 0);
+  lv_obj_set_style_bg_color(row, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(row, LV_OPA_20, LV_STATE_PRESSED);
+  lv_obj_set_style_radius(row, 6, 0);
   lv_obj_set_style_shadow_width(row, 0, 0);
   lv_obj_set_style_pad_all(row, 0, 0);
-  // A hairline under every line but the last reads as a table without boxing
-  // each cell in.
   lv_obj_set_style_border_width(row, last ? 0 : 1, 0);
   lv_obj_set_style_border_color(row, lv_color_hex(CLR_HEX_HAIRLINE), 0);
   lv_obj_set_style_border_opa(row, LV_OPA_50, 0);
   lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(row, card_open_view_cb, LV_EVENT_CLICKED,
+                      (void *)(intptr_t)room_idx);
 
   const Room &rm = rooms[room_idx];
   int on = 0, total = 0;
@@ -1162,37 +1228,46 @@ static void sensor_room_row(lv_obj_t *parent, int room_idx, bool last) {
   lv_obj_set_style_text_font(name, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(name, lv_color_hex(CLR_HEX_TEXT_HI), 0);
   lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(name, 176);
-  lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_set_width(name, 166);
+  lv_obj_align(name, LV_ALIGN_LEFT_MID, 4, 0);
+  lv_obj_add_flag(name, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   lv_obj_t *on_lbl = lv_label_create(row);
   if (on > 0) {
-    char b[24];
+    char b[48];
     snprintf(b, sizeof(b), L(L_ON_COUNT), on);
     lv_label_set_text(on_lbl, b);
     lv_obj_set_style_text_color(on_lbl, lv_color_hex(CLR_HEX_ACCENT_HI), 0);
   } else {
-    // "--", not an em dash: the merged font covers 0x20-0x7F, 0xA0-0xFF,
-    // 0x2022 and 0x2026 only, so U+2014 rendered as LVGL's missing-glyph box.
     lv_label_set_text(on_lbl, "--");
     lv_obj_set_style_text_color(on_lbl, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
   }
   lv_obj_set_style_text_font(on_lbl, &lv_font_montserrat_12, 0);
   lv_obj_set_width(on_lbl, 70);
   lv_obj_set_style_text_align(on_lbl, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_align(on_lbl, LV_ALIGN_LEFT_MID, 180, 0);
+  lv_obj_align(on_lbl, LV_ALIGN_LEFT_MID, 174, 0);
+  lv_obj_add_flag(on_lbl, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   lv_obj_t *t = lv_label_create(row);
   lv_obj_set_style_text_font(t, &lv_font_montserrat_12, 0);
-  lv_obj_set_width(t, 62);
+  lv_obj_set_width(t, 58);
   lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_align(t, LV_ALIGN_LEFT_MID, 256, 0);
+  lv_obj_align(t, LV_ALIGN_LEFT_MID, 248, 0);
+  lv_obj_add_flag(t, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   lv_obj_t *h = lv_label_create(row);
   lv_obj_set_style_text_font(h, &lv_font_montserrat_12, 0);
-  lv_obj_set_width(h, 56);
+  lv_obj_set_width(h, 50);
   lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_align(h, LV_ALIGN_LEFT_MID, 322, 0);
+  lv_obj_align(h, LV_ALIGN_LEFT_MID, 310, 0);
+  lv_obj_add_flag(h, LV_OBJ_FLAG_EVENT_BUBBLE);
+
+  lv_obj_t *chev = lv_label_create(row);
+  lv_label_set_text(chev, LV_SYMBOL_RIGHT);
+  lv_obj_set_style_text_font(chev, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_color(chev, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
+  lv_obj_align(chev, LV_ALIGN_RIGHT_MID, -2, 0);
+  lv_obj_add_flag(chev, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   if (rm.climateValid) {
     lv_label_set_text_fmt(t, "%.1f\xC2\xB0", rm.temp);
@@ -1231,9 +1306,7 @@ static void build_sensors_view() {
   lv_obj_set_flex_flow(page, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                         LV_FLEX_ALIGN_START);
-  lv_obj_set_scroll_dir(page, LV_DIR_VER);
-  lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_AUTO);
-  ui_style_scrollbar(page);
+  lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
 
   // Only cards with a real reading are built, and they share the row evenly —
   // an empty box says nothing and still costs a third of the width.
@@ -1319,6 +1392,29 @@ static void build_sensors_view() {
     lv_obj_set_style_pad_top(empty, 40, 0);
     return;
   }
+
+  // Compact column header row so the table columns are immediately clear
+  lv_obj_t *th = lv_obj_create(table);
+  lv_obj_set_size(th, LV_PCT(100), 20);
+  lv_obj_set_style_bg_opa(th, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(th, 1, 0);
+  lv_obj_set_style_border_color(th, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+  lv_obj_set_style_border_side(th, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_pad_all(th, 0, 0);
+  lv_obj_clear_flag(th, LV_OBJ_FLAG_SCROLLABLE);
+  auto mk_th = [&](const char *txt, int x, int w, lv_text_align_t align) {
+    lv_obj_t *l = lv_label_create(th);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
+    lv_obj_set_width(l, w);
+    lv_obj_set_style_text_align(l, align, 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, x, -2);
+  };
+  mk_th(L(L_ROOM), 4, 166, LV_TEXT_ALIGN_LEFT);
+  mk_th(L(L_ON), 174, 70, LV_TEXT_ALIGN_RIGHT);
+  mk_th(L(L_AVG_TEMP), 248, 58, LV_TEXT_ALIGN_RIGHT);
+  mk_th(L(L_WX_HUM), 310, 50, LV_TEXT_ALIGN_RIGHT);
 
   for (int r = 0; r < roomCount; r++) {
     int total = 0;
@@ -1409,6 +1505,9 @@ void ui_update_device_status(int index, bool state) {
   // before the per-tile guard below returns — on that view every device_tiles[]
   // entry is NULL.
   refresh_home_cards();
+  if (s_view == VIEW_SENSORS) {
+    uiGridRefreshPending = true;
+  }
 
   if (index < 0 || index >= deviceCount || device_tiles[index] == NULL)
     return;

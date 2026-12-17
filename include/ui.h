@@ -7,6 +7,7 @@ void ui_refresh_lang();
 void ui_update_device_status(int index, bool state);
 void rebuild_grid();
 void show_screensaver();
+void dismiss_screensaver();
 void update_screensaver();
 void ui_show_toast(const char *msg); // Q8: brief on-screen feedback
 

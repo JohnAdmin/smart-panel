@@ -159,6 +159,7 @@ void mqtt_callback(MQTTClient *client, char topic[], char bytes[], int length) {
           devices[i].brightness = b;
           if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(100)) == pdTRUE) {
             update_dimmer_modal_value(i, b);
+            ui_update_device_status(i, devices[i].status);
             xSemaphoreGive(lvgl_mux);
           }
           Serial.printf("[MQTT-DIMMER-NUM] Updated: %d%%\n", b);
@@ -261,13 +262,20 @@ void mqtt_callback(MQTTClient *client, char topic[], char bytes[], int length) {
           if (jd["t"].is<float>())                 t = jd["t"].as<float>();
           else if (jd["temp"].is<float>())         t = jd["temp"].as<float>();
           else if (jd["temperature"].is<float>())  t = jd["temperature"].as<float>();
-          if (jd["h"].is<int>())                   h = jd["h"].as<int>();
-          else if (jd["hum"].is<int>())            h = jd["hum"].as<int>();
-          else if (jd["humidity"].is<int>())       h = jd["humidity"].as<int>();
+          if (jd["h"].is<float>())                 h = (int)roundf(jd["h"].as<float>());
+          else if (jd["hum"].is<float>())          h = (int)roundf(jd["hum"].as<float>());
+          else if (jd["humidity"].is<float>())     h = (int)roundf(jd["humidity"].as<float>());
         }
       } else {
-        // A bare number is a temperature — the common case for a lone sensor.
-        t = msg.toFloat();
+        // A bare number is a temperature — verify numeric syntax so non-numeric
+        // payloads like "offline" don't silently become 0.0 C.
+        String trimmed = msg;
+        trimmed.trim();
+        char *endptr = nullptr;
+        float parsed = strtof(trimmed.c_str(), &endptr);
+        if (endptr != trimmed.c_str() && *endptr == '\0') {
+          t = parsed;
+        }
       }
 
       bool changed = false;
@@ -486,6 +494,17 @@ void mqtt_manager_loop() {
         network_request_all_states();
       }
 
+      if (mqttRoomSubPending) {
+        mqttRoomSubPending = false;
+        for (int r = 0; r < roomCount; r++) {
+          if (rooms[r].climate_topic[0]) {
+            mqttClient.subscribe(rooms[r].climate_topic, 1);
+            Serial.printf("[MQTT] Live-sub ROOM '%s': %s\n", rooms[r].name,
+                          rooms[r].climate_topic);
+          }
+        }
+      }
+
       // Periodic state sync — re-subscribe to force broker to re-send retained messages
       unsigned long syncInterval = screensaverActive
           ? STATUS_SYNC_SAVER_MS
@@ -613,15 +632,20 @@ void set_device_level(int index, int level) {
   snprintf(payload, sizeof(payload), "%d", level);
   if (d.dimmer_topic[0]) {
     mqtt_enqueue(d.dimmer_topic, payload, false);
+    d.pendingSince = millis();
     Serial.printf("[MQTT-Q] Level %s -> %s\n", d.dimmer_topic, payload);
   } else if (d.cmnd_topic[0]) {
     String t = d.cmnd_topic;
     t.replace("/POWER", "/Dimmer");
     t.replace("/power", "/dimmer");
     mqtt_enqueue(t.c_str(), payload, false);
+    d.pendingSince = millis();
     Serial.printf("[MQTT-Q] Level %s -> %s (derived)\n", t.c_str(), payload);
   } else {
     ui_show_toast("No topic!");
+  }
+  if (!isMqttConnected && (d.dimmer_topic[0] || d.cmnd_topic[0])) {
+    ui_show_toast("Queued (offline)");
   }
 
   ui_update_device_status(index, d.status);
@@ -659,6 +683,13 @@ void network_request_all_states() {
       bool ok = mqttClient.subscribe(devices[i].dimmer_topic, 1);
       Serial.printf("  Keep DIMM [%s]: %s\n", ok ? "OK" : "FAIL",
                     devices[i].dimmer_topic);
+      yield();
+    }
+  }
+
+  for (int r = 0; r < roomCount; r++) {
+    if (rooms[r].climate_topic[0]) {
+      mqttClient.subscribe(rooms[r].climate_topic, 1);
       yield();
     }
   }

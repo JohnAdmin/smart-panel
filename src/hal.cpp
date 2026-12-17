@@ -106,7 +106,10 @@ static int hit_test_device_tile(uint16_t x, uint16_t y) {
 void hal_init() {
   lcd.init();
   lcd.setRotation(1);
-  lcd.setBrightness(255);
+  int b = displayBrightness;
+  if (b < 10) b = 10;
+  if (b > 255) b = 255;
+  lcd.setBrightness(b);
 }
 
 void hal_lcd_set_brightness(uint8_t brightness) {
@@ -165,39 +168,53 @@ void my_disp_flush(lv_disp_drv_t *disp_drv, const lv_area_t *area, lv_color_t *c
 }
 
 void my_touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data) {
-  uint16_t touchX, touchY;
+  uint16_t touchX = 0, touchY = 0;
   bool touched = lcd.getTouch(&touchX, &touchY);
   static bool was_pressed = false;
+  static bool wake_press = false;
   static uint32_t last_touch_log_ms = 0;
   static uint16_t press_start_x = 0;
   static uint16_t press_start_y = 0;
+  static uint16_t last_x = 0;
+  static uint16_t last_y = 0;
   static uint32_t press_start_ms = 0;
 
   if (!touched) {
     if (was_pressed) {
       Serial.println("[TOUCH] Release");
 
-      uint16_t dx = (touchX > press_start_x) ? (touchX - press_start_x)
-                                             : (press_start_x - touchX);
-      uint16_t dy = (touchY > press_start_y) ? (touchY - press_start_y)
-                                             : (press_start_y - touchY);
+      uint16_t dx = (last_x > press_start_x) ? (last_x - press_start_x)
+                                             : (press_start_x - last_x);
+      uint16_t dy = (last_y > press_start_y) ? (last_y - press_start_y)
+                                             : (press_start_y - last_y);
       bool short_tap = (millis() - press_start_ms) < 450;
       bool low_movement = dx < 24 && dy < 24;
       bool lvgl_tile_seen = (millis() - g_last_tile_event_ms) < 300;
+      bool on_main_clean = (lv_scr_act() == ui_ScreenMain) &&
+                           (ui_DimmerModal == NULL) &&
+                           (lv_obj_get_child_cnt(lv_layer_top()) == 0);
 
-      if (!screensaverActive && short_tap && low_movement && !lvgl_tile_seen) {
+      if (!wake_press && !screensaverActive && on_main_clean &&
+          short_tap && low_movement && !lvgl_tile_seen) {
         int idx = hit_test_device_tile(press_start_x, press_start_y);
         if (idx >= 0 && idx < deviceCount) {
           Serial.printf("[TOUCH-FALLBACK] hit idx=%d x=%u y=%u -> toggle\n", idx,
                         press_start_x, press_start_y);
-          toggle_device(idx);
+          if (devices[idx].dev_type == DEV_FAN) {
+            set_device_level(idx, devices[idx].status ? 0 : 1);
+          } else {
+            toggle_device(idx);
+          }
         }
       }
     }
     data->state = LV_INDEV_STATE_REL;
     was_pressed = false;
+    wake_press = false;
   } else {
     uint32_t now = millis();
+    last_x = touchX;
+    last_y = touchY;
     if (!was_pressed || now - last_touch_log_ms > 250) {
       Serial.printf("[TOUCH] Press x=%u y=%u screensaver=%d\n", touchX, touchY,
                     screensaverActive ? 1 : 0);
@@ -210,25 +227,25 @@ void my_touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data) {
       press_start_x = touchX;
       press_start_y = touchY;
       press_start_ms = now;
-      hal_haptic_buzz();
+      if (screensaverActive) {
+        wake_press = true;
+        Serial.println("[TOUCH] Waking from screensaver");
+        dismiss_screensaver();
+      } else {
+        hal_haptic_buzz();
+      }
     }
 
-    // If screensaver is active, wake up immediately.
-    if (screensaverActive) {
-      Serial.println("[TOUCH] Waking from screensaver");
-      screensaverActive = false;
-      lastTouchTime = millis();
-      // Animate back to main screen
-      if (ui_ScreenMain)
-        lv_scr_load_anim(ui_ScreenMain, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, false);
-      // We still pass the touch event momentarily so LVGL knows an interaction
-      // happened, but the screen transition has already been triggered.
+    // Absorb the wake press so the tap never leaks onto a device tile or
+    // button underneath the screensaver.
+    if (wake_press) {
+      data->state = LV_INDEV_STATE_REL;
+    } else {
+      data->state = LV_INDEV_STATE_PR;
+      data->point.x = touchX;
+      data->point.y = touchY;
     }
-
-    data->state = LV_INDEV_STATE_PR;
-    data->point.x = touchX;
-    data->point.y = touchY;
-    lastTouchTime = millis(); 
+    lastTouchTime = millis();
     lv_disp_trig_activity(NULL); // Force LVGL idle timer reset on any drag/swipe
   }
 }

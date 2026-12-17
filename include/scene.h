@@ -51,6 +51,6 @@ void loadScenes();
 bool saveScenes();
 bool addScene(const char *name, int icon, uint32_t color);
 void deleteScene(int index);
-void executeScene(int index);
+void executeScene(int index, bool showToast = true);
 const char *getSceneIconSymbol(int icon_index);
 const char *getSceneIconName(int icon_index);

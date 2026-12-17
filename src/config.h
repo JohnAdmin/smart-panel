@@ -88,7 +88,7 @@
 #define HTTP_TIMEOUT_MS       4000
 
 // MQTT queue
-#define MQTT_QUEUE_SIZE       16
+#define MQTT_QUEUE_SIZE       48
 #define MQTT_BUFFER_SIZE      1024
 
 // The panel's own availability topic (LWT + retained heartbeat). A device
@@ -100,7 +100,7 @@
 // MQTT debug: subscribe to wildcard "homebridge/#" to sniff all traffic.
 // Useful when device topics don't match what Homebridge actually publishes.
 // Set to 0 in production to reduce traffic.
-#define MQTT_DEBUG_SNIFF_HOMEBRIDGE 1
+#define MQTT_DEBUG_SNIFF_HOMEBRIDGE 0
 
 // File paths (LittleFS)
 #define FS_DEVICES_JSON    "/devices.json"

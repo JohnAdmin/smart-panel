@@ -21,6 +21,9 @@ static lv_obj_t *ta_topics[MAX_SCENE_ACTIONS];
 static lv_obj_t *ta_payloads[MAX_SCENE_ACTIONS];
 static int visible_action_count = 3; // start with 3 action rows visible
 static lv_obj_t *kb_scene = NULL;
+static lv_obj_t *s_actions_container = NULL;
+static lv_obj_t *s_btn_add_action = NULL;
+static int s_scene_to_delete = -1;
 
 // Persistent scene list widgets (avoid recreating screen)
 static lv_obj_t *scene_list_container = NULL;
@@ -71,14 +74,35 @@ static void btn_edit_scene_cb(lv_event_t *e) {
   }
 }
 
-static void _async_refresh_scenes(void *) { build_scene_list_screen(); }
+static void _async_refresh_scenes(void *) {
+  build_scene_list_screen();
+  rebuild_grid();
+}
+
+static void scene_delete_msgbox_cb(lv_event_t *e) {
+  lv_obj_t *mbox = lv_event_get_current_target(e);
+  if (lv_msgbox_get_active_btn(mbox) == 0 && s_scene_to_delete >= 0) {
+    deleteScene(s_scene_to_delete);
+    lv_async_call(_async_refresh_scenes, NULL);
+  }
+  s_scene_to_delete = -1;
+  lv_msgbox_close(mbox);
+}
 
 static void btn_delete_scene_cb(lv_event_t *e) {
   if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
-    int idx = (int)(ptrdiff_t)lv_event_get_user_data(e);
-    deleteScene(idx);
-    // Defer refresh — button being clicked will be deleted by lv_obj_clean
-    lv_async_call(_async_refresh_scenes, NULL);
+    s_scene_to_delete = (int)(ptrdiff_t)lv_event_get_user_data(e);
+    static const char *btns[3];
+    btns[0] = L(L_YES);
+    btns[1] = L(L_NO);
+    btns[2] = "";
+    lv_obj_t *mbox = lv_msgbox_create(
+        ui_ScreenScenes, L(L_CONFIRM_DELETE), L(L_CONFIRM_DELETE_MSG), btns,
+        false);
+    ui_style_msgbox(mbox);
+    lv_obj_center(mbox);
+    lv_obj_add_event_cb(mbox, scene_delete_msgbox_cb, LV_EVENT_VALUE_CHANGED,
+                        NULL);
   }
 }
 
@@ -95,7 +119,13 @@ static void btn_save_scene_cb(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_CLICKED)
     return;
 
-  const char *name = lv_textarea_get_text(ta_scene_name);
+  String name_s = lv_textarea_get_text(ta_scene_name);
+  name_s.trim();
+  if (name_s.isEmpty()) {
+    ui_show_toast(L(L_SCENE_NAME_HINT));
+    return;
+  }
+  const char *name = name_s.c_str();
   int icon = lv_dropdown_get_selected(dd_scene_icon);
 
   // Color presets per icon type
@@ -113,8 +143,10 @@ static void btn_save_scene_cb(lv_event_t *e) {
   if (editSceneIndex >= 0 && editSceneIndex < sceneCount) {
     sc = &scenes[editSceneIndex];
   } else {
-    if (sceneCount >= MAX_SCENES)
+    if (sceneCount >= MAX_SCENES) {
+      ui_show_toast("Max scenes reached");
       return;
+    }
     sc = &scenes[sceneCount];
     sceneCount++;
   }
@@ -139,9 +171,13 @@ static void btn_save_scene_cb(lv_event_t *e) {
   }
 
   saveScenes();
+  rebuild_grid();
+  ui_show_toast(L(L_SAVED));
   build_scene_list_screen();
   lv_obj_t *old_edit = ui_ScreenEditScene;
   ui_ScreenEditScene = NULL;
+  s_actions_container = NULL;
+  s_btn_add_action = NULL;
   lv_scr_load_anim(ui_ScreenScenes, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
   lv_async_call(_del_old_screen, old_edit);
 }
@@ -195,7 +231,7 @@ void build_scene_list_screen() {
 
   // ── First time: create screen structure (header persists) ──
   ui_ScreenScenes = lv_obj_create(NULL);
-  lv_obj_set_style_bg_color(ui_ScreenScenes, CLR_BG_DEEP, 0);
+  lv_obj_set_style_bg_color(ui_ScreenScenes, lv_color_hex(CLR_HEX_SURFACE_0), 0);
   // Rail first, so the header and body that follow stack above it.
   ui_nav_rail_create(ui_ScreenScenes, UI_NAV_SCENES);
 
@@ -220,7 +256,7 @@ void build_scene_list_screen() {
   // Count badge
   lv_obj_t *badge = lv_obj_create(hdr);
   lv_obj_set_size(badge, 28, 22);
-  lv_obj_align(badge, LV_ALIGN_LEFT_MID, 130, 0);
+  lv_obj_align_to(badge, lbl_title, LV_ALIGN_OUT_RIGHT_MID, 10, 0);
   lv_obj_set_style_bg_color(badge, lv_color_hex(CLR_HEX_BADGE_BG), 0);
   lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(badge, LV_RADIUS_CIRCLE, 0);
@@ -251,6 +287,7 @@ void build_scene_list_screen() {
   lv_obj_set_style_bg_opa(scene_list_container, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(scene_list_container, 0, 0);
   lv_obj_set_scrollbar_mode(scene_list_container, LV_SCROLLBAR_MODE_AUTO);
+  ui_style_scrollbar(scene_list_container);
 
   // Set initial count
   {
@@ -273,10 +310,12 @@ populate:
   for (int i = 0; i < sceneCount; i++) {
     lv_color_t accent = lv_color_hex(scenes[i].color);
 
-    // Glass card row
+    // Glass card row — pad_all=0 matches Device Manager so absolute offsets
+    // never shrink the inner box and collide with Edit/Delete pills.
     lv_obj_t *row = lv_obj_create(scene_list_container);
     lv_obj_set_size(row, UI_CONTENT_W - 24, 60);
     ui_style_surface(row, 14);
+    lv_obj_set_style_pad_all(row, 0, 0);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
     // Color accent dot
@@ -338,11 +377,33 @@ populate:
 // ╔═══════════════════════════════════════════╗
 // ║       EDIT SCENE SCREEN                   ║
 // ╚═══════════════════════════════════════════╝
+static void append_scene_action_row(int i) {
+  if (!s_actions_container || i < 0 || i >= MAX_SCENE_ACTIONS) return;
+  lv_obj_t *row = lv_obj_create(s_actions_container);
+  lv_obj_set_size(row, lv_pct(100), 38);
+  lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_set_style_shadow_width(row, 0, 0);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+  char ph[24];
+  snprintf(ph, sizeof(ph), "%s %d", L(L_TOPIC), i + 1);
+  ta_topics[i] = ui_create_form_textarea(row, 36, ph, ta_scene_event_cb);
+  lv_obj_set_width(ta_topics[i], lv_pct(58));
+  lv_obj_align(ta_topics[i], LV_ALIGN_LEFT_MID, 0, 0);
+
+  ta_payloads[i] =
+      ui_create_form_textarea(row, 36, L(L_PAYLOAD), ta_scene_event_cb);
+  lv_obj_set_width(ta_payloads[i], lv_pct(38));
+  lv_obj_align(ta_payloads[i], LV_ALIGN_RIGHT_MID, 0, 0);
+}
+
 void build_edit_scene_screen(int index) {
   if (ui_ScreenEditScene)
     lv_obj_del(ui_ScreenEditScene);
   ui_ScreenEditScene = lv_obj_create(NULL);
-  lv_obj_set_style_bg_color(ui_ScreenEditScene, CLR_BG_DEEP, 0);
+  lv_obj_set_style_bg_color(ui_ScreenEditScene, lv_color_hex(CLR_HEX_SURFACE_0), 0);
   // Rail first, so the header and body that follow stack above it.
   ui_nav_rail_create(ui_ScreenEditScene, UI_NAV_SCENES);
 
@@ -387,13 +448,17 @@ void build_edit_scene_screen(int index) {
   lv_obj_align(form, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
   lv_obj_set_flex_flow(form, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_all(form, 14, 0);
-  lv_obj_set_style_pad_row(form, 3, 0);
+  lv_obj_set_style_pad_bottom(form, 150, 0);
+  lv_obj_set_style_pad_row(form, 4, 0);
   lv_obj_set_style_bg_opa(form, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(form, 0, 0);
+  ui_style_scrollbar(form);
 
-  // Keyboard
+  // Keyboard — compact 136 px height
   kb_scene = lv_keyboard_create(ui_ScreenEditScene);
   ui_style_keyboard(kb_scene);
+  lv_obj_set_size(kb_scene, SCREEN_WIDTH, 136);
+  lv_obj_align(kb_scene, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_add_flag(kb_scene, LV_OBJ_FLAG_HIDDEN);
 
   auto mk_label = [&](lv_obj_t *parent, const char *text) {
@@ -416,41 +481,32 @@ void build_edit_scene_screen(int index) {
   lv_obj_set_height(dd_scene_icon, 36);
   ui_style_dropdown(dd_scene_icon);
 
-  // ── Action rows ──
+  // ── Action rows container (grows dynamically without wiping unsaved edits) ──
   mk_label(form, L(L_SCENE_ACTIONS));
 
-  // Reset pointers
+  s_actions_container = lv_obj_create(form);
+  lv_obj_set_size(s_actions_container, lv_pct(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(s_actions_container, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_bg_opa(s_actions_container, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(s_actions_container, 0, 0);
+  lv_obj_set_style_pad_all(s_actions_container, 0, 0);
+  lv_obj_set_style_pad_row(s_actions_container, 4, 0);
+  lv_obj_clear_flag(s_actions_container, LV_OBJ_FLAG_SCROLLABLE);
+
   memset(ta_topics, 0, sizeof(ta_topics));
   memset(ta_payloads, 0, sizeof(ta_payloads));
 
   for (int i = 0; i < visible_action_count; i++) {
-    // Row container — horizontal layout
-    lv_obj_t *row = lv_obj_create(form);
-    lv_obj_set_size(row, lv_pct(100), 38);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(row, 0, 0);
-    lv_obj_set_style_pad_all(row, 0, 0);
-    lv_obj_set_style_shadow_width(row, 0, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-
-    // Topic and payload share a row, so they override the factory's full width
-    char ph[24];
-    snprintf(ph, sizeof(ph), "%s %d", L(L_TOPIC), i + 1);
-    ta_topics[i] = ui_create_form_textarea(row, 36, ph, ta_scene_event_cb);
-    lv_obj_set_width(ta_topics[i], lv_pct(58));
-    lv_obj_align(ta_topics[i], LV_ALIGN_LEFT_MID, 0, 0);
-
-    ta_payloads[i] =
-        ui_create_form_textarea(row, 36, L(L_PAYLOAD), ta_scene_event_cb);
-    lv_obj_set_width(ta_payloads[i], lv_pct(38));
-    lv_obj_align(ta_payloads[i], LV_ALIGN_RIGHT_MID, 0, 0);
+    append_scene_action_row(i);
   }
 
   // + Add Action button
+  s_btn_add_action = NULL;
   if (visible_action_count < MAX_SCENE_ACTIONS) {
-    lv_obj_t *btn_more = ui_create_pill_btn(form, 120, 32, "", lv_color_hex(CLR_HEX_TEXT_MID),
-                                            btn_add_action_cb);
-    lv_obj_t *lm = lv_obj_get_child(btn_more, 0);
+    s_btn_add_action = ui_create_pill_btn(form, 130, 34, "",
+                                          lv_color_hex(CLR_HEX_TEXT_MID),
+                                          btn_add_action_cb);
+    lv_obj_t *lm = lv_obj_get_child(s_btn_add_action, 0);
     lv_label_set_text_fmt(lm, LV_SYMBOL_PLUS " %s", L(L_ACTION));
     lv_obj_set_style_text_font(lm, &lv_font_montserrat_12, 0);
   }
@@ -474,10 +530,14 @@ static void btn_add_action_cb(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_CLICKED)
     return;
   if (visible_action_count < MAX_SCENE_ACTIONS) {
+    append_scene_action_row(visible_action_count);
     visible_action_count++;
-    // Rebuild the edit screen to add more rows
-    build_edit_scene_screen(editSceneIndex);
-    lv_scr_load(ui_ScreenEditScene);
+    if (visible_action_count >= MAX_SCENE_ACTIONS && s_btn_add_action) {
+      lv_obj_add_flag(s_btn_add_action, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (ta_topics[visible_action_count - 1]) {
+      lv_obj_scroll_to_view(ta_topics[visible_action_count - 1], LV_ANIM_ON);
+    }
   }
 }
 
@@ -569,12 +629,15 @@ void create_scene_tiles(lv_obj_t *parent) {
           lv_obj_set_style_bg_color(
               card, lv_color_hex(scenes[idx].color), 0);
 
-          // Reset after 300ms via timer
+          // Reset after 300ms via timer (guard with lv_obj_is_valid in case user
+          // switched views before 300 ms elapsed).
           lv_timer_t *t = lv_timer_create(
               [](lv_timer_t *timer) {
                 lv_obj_t *c = (lv_obj_t *)timer->user_data;
-                lv_obj_set_style_bg_color(c, lv_color_hex(CLR_HEX_SURFACE_1), 0);
-                lv_obj_set_style_bg_opa(c, LV_OPA_90, 0);
+                if (c && lv_obj_is_valid(c)) {
+                  lv_obj_set_style_bg_color(c, lv_color_hex(CLR_HEX_SURFACE_1), 0);
+                  lv_obj_set_style_bg_opa(c, LV_OPA_90, 0);
+                }
                 lv_timer_del(timer);
               },
               300, card);

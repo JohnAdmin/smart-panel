@@ -16,6 +16,9 @@ extern lv_obj_t *kb_edit;
 static int editDeviceIndex = -1;
 static int device_to_delete = -1;
 static lv_obj_t *dev_count_lbl = NULL;
+static lv_obj_t *ta_dev_room = NULL;
+static lv_obj_t *dd_dev_type = NULL;
+static lv_obj_t *sw_dev_fav = NULL;
 
 // ── Inline rename ───────────────────────────────────────
 // Tapping a name swaps it for a textarea rather than opening the full edit
@@ -190,29 +193,48 @@ static void btn_delete_device_cb(lv_event_t *e) {
 
 static void btn_save_device_cb(lv_event_t *e) {
   if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
-    const char *name = lv_textarea_get_text(ta_dev_name);
+    String name_s = lv_textarea_get_text(ta_dev_name);
+    name_s.trim();
+    if (name_s.isEmpty()) {
+      ui_show_toast(L(L_DEVICE_NAME_HINT));
+      return;
+    }
+    String room_s = ta_dev_room ? lv_textarea_get_text(ta_dev_room) : "Living Room";
+    room_s.trim();
+    if (room_s.isEmpty()) room_s = "Living Room";
+
     const char *stat = lv_textarea_get_text(ta_dev_stat);
     const char *cmnd = lv_textarea_get_text(ta_dev_cmnd);
     const char *dimmer = lv_textarea_get_text(ta_dev_dimmer);
     int icon = lv_dropdown_get_selected(dd_icon);
+    int dtype = dd_dev_type ? (int)lv_dropdown_get_selected(dd_dev_type) : DEV_TOGGLE;
+    bool fav = sw_dev_fav ? lv_obj_has_state(sw_dev_fav, LV_STATE_CHECKED) : false;
+
     if (editDeviceIndex >= 0 && editDeviceIndex < deviceCount) {
-      strncpy(devices[editDeviceIndex].name, name, sizeof(devices[0].name) - 1);
-      strncpy(devices[editDeviceIndex].state_topic, stat,
-              sizeof(devices[0].state_topic) - 1);
-      strncpy(devices[editDeviceIndex].cmnd_topic, cmnd,
-              sizeof(devices[0].cmnd_topic) - 1);
-      strncpy(devices[editDeviceIndex].dimmer_topic, dimmer,
-              sizeof(devices[0].dimmer_topic) - 1);
-      devices[editDeviceIndex].icon_type = icon;
+      Device &d = devices[editDeviceIndex];
+      strlcpy(d.name, name_s.c_str(), sizeof(d.name));
+      strlcpy(d.room, room_s.c_str(), sizeof(d.room));
+      strlcpy(d.state_topic, stat, sizeof(d.state_topic));
+      strlcpy(d.cmnd_topic, cmnd, sizeof(d.cmnd_topic));
+      strlcpy(d.dimmer_topic, dimmer, sizeof(d.dimmer_topic));
+      d.icon_type = icon;
+      d.dev_type = (uint8_t)dtype;
+      d.is_favorite = fav;
       saveDevices();
     } else {
-      // Web Portal is used to configure Rooms. We default to "Living Room"
-      // here.
-      addDevice(name, "Living Room", stat, cmnd, dimmer, icon, false);
+      if (addDevice(name_s.c_str(), room_s.c_str(), stat, cmnd, dimmer, icon, fav, false)) {
+        devices[deviceCount - 1].dev_type = (uint8_t)dtype;
+        saveDevices();
+      }
     }
+    if (room_sync_from_devices()) saveRooms();
+    rebuild_grid();
+    ui_show_toast(L(L_SAVED));
+
     build_device_list_screen();
     lv_obj_t *old_edit = ui_ScreenEditDevice;
     ui_ScreenEditDevice = NULL;
+    ta_dev_room = dd_dev_type = sw_dev_fav = NULL;
     lv_scr_load_anim(ui_ScreenDevices, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
     lv_async_call(_del_old_screen, old_edit);
   }
@@ -273,8 +295,8 @@ void build_device_list_screen() {
   // Rail first, so the header and body that follow stack above it.
   ui_nav_rail_create(ui_ScreenDevices, UI_NAV_SETTINGS);
 
-  // Deep black background
-  lv_obj_set_style_bg_color(ui_ScreenDevices, CLR_BG_DEEP, 0);
+  // Deep neutral background
+  lv_obj_set_style_bg_color(ui_ScreenDevices, lv_color_hex(CLR_HEX_SURFACE_0), 0);
 
   {
   // ── Frosted glass header ────────────────────
@@ -299,7 +321,7 @@ void build_device_list_screen() {
   snprintf(cnt, sizeof(cnt), "%d", deviceCount);
   lv_obj_t *badge = lv_obj_create(hdr);
   lv_obj_set_size(badge, 28, 22);
-  lv_obj_align(badge, LV_ALIGN_LEFT_MID, 138, 0);
+  lv_obj_align_to(badge, lbl_title, LV_ALIGN_OUT_RIGHT_MID, 10, 0);
   lv_obj_set_style_bg_color(badge, lv_color_hex(CLR_HEX_BADGE_BG), 0);
   lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(badge, LV_RADIUS_CIRCLE, 0);
@@ -331,6 +353,7 @@ void build_device_list_screen() {
   lv_obj_set_style_bg_opa(device_list_container, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(device_list_container, 0, 0);
   lv_obj_set_scrollbar_mode(device_list_container, LV_SCROLLBAR_MODE_AUTO);
+  ui_style_scrollbar(device_list_container);
   } // end header block
 
 populate:
@@ -429,8 +452,8 @@ void build_edit_device_screen() {
   // Rail first, so the header and body that follow stack above it.
   ui_nav_rail_create(ui_ScreenEditDevice, UI_NAV_SETTINGS);
 
-  // Deep black background
-  lv_obj_set_style_bg_color(ui_ScreenEditDevice, CLR_BG_DEEP, 0);
+  // Deep neutral background
+  lv_obj_set_style_bg_color(ui_ScreenEditDevice, lv_color_hex(CLR_HEX_SURFACE_0), 0);
 
   // ── Frosted glass header ────────────────────
   lv_obj_t *hdr = ui_create_frosted_header(ui_ScreenEditDevice, UI_SETTINGS_HDR_HEIGHT);
@@ -461,72 +484,109 @@ void build_edit_device_screen() {
   lv_obj_align(form, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
   lv_obj_set_flex_flow(form, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_all(form, 14, 0);
+  lv_obj_set_style_pad_bottom(form, 150, 0); // scroll room above keyboard
   lv_obj_set_style_pad_row(form, 4, 0);
   lv_obj_set_style_bg_opa(form, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(form, 0, 0);
+  ui_style_scrollbar(form);
 
-  // Keyboard
+  // Keyboard — compact 136 px height matching Settings
   kb_edit = lv_keyboard_create(ui_ScreenEditDevice);
   ui_style_keyboard(kb_edit);
+  lv_obj_set_size(kb_edit, SCREEN_WIDTH, 136);
+  lv_obj_align(kb_edit, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_add_flag(kb_edit, LV_OBJ_FLAG_HIDDEN);
 
   // ── Form fields — styled labels + dark textareas ──
+  auto mk_lbl = [&](const char *txt) {
+    lv_obj_t *l = lv_label_create(form);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_color(l, lv_color_hex(CLR_HEX_TEXT_MID), 0);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+  };
 
   // Device Name
-  lv_obj_t *l1 = lv_label_create(form);
-  lv_label_set_text(l1, L(L_DEVICE_NAME));
-  lv_obj_set_style_text_color(l1, lv_color_hex(CLR_HEX_TEXT_MID), 0);
-  lv_obj_set_style_text_font(l1, &lv_font_montserrat_12, 0);
+  mk_lbl(L(L_DEVICE_NAME));
   ta_dev_name = ui_create_form_textarea(form, 40, L(L_DEVICE_NAME_HINT),
-                                     ta_event_cb, (void *)kb_edit);
+                                        ta_event_cb, (void *)kb_edit);
 
-  // State Topic
-  lv_obj_t *l2 = lv_label_create(form);
-  lv_label_set_text(l2, L(L_STATE_TOPIC));
-  lv_obj_set_style_text_color(l2, lv_color_hex(CLR_HEX_TEXT_MID), 0);
-  lv_obj_set_style_text_font(l2, &lv_font_montserrat_12, 0);
-  ta_dev_stat = ui_create_form_textarea(form, 40, "homebridge/name/stat",
-                                     ta_event_cb, (void *)kb_edit);
+  // Room
+  mk_lbl(L(L_ROOM));
+  ta_dev_room = ui_create_form_textarea(form, 40, "Living Room",
+                                        ta_event_cb, (void *)kb_edit);
 
-  // Command Topic
-  lv_obj_t *l3 = lv_label_create(form);
-  lv_label_set_text(l3, L(L_CMD_TOPIC));
-  lv_obj_set_style_text_color(l3, lv_color_hex(CLR_HEX_TEXT_MID), 0);
-  lv_obj_set_style_text_font(l3, &lv_font_montserrat_12, 0);
-  ta_dev_cmnd = ui_create_form_textarea(form, 40, "homebridge/name/set",
-                                     ta_event_cb, (void *)kb_edit);
-
-  // Dimmer Topic
-  lv_obj_t *l3b = lv_label_create(form);
-  lv_label_set_text(l3b, L(L_DIMMER_TOPIC));
-  lv_obj_set_style_text_color(l3b, lv_color_hex(CLR_HEX_TEXT_MID), 0);
-  lv_obj_set_style_text_font(l3b, &lv_font_montserrat_12, 0);
-  ta_dev_dimmer = ui_create_form_textarea(form, 40, "homebridge/name/dimmer",
-                                     ta_event_cb, (void *)kb_edit);
+  // Control Type (Toggle / Dimmer / Fan / AC)
+  mk_lbl(L(L_DEV_TYPE));
+  dd_dev_type = lv_dropdown_create(form);
+  char type_opts[96];
+  snprintf(type_opts, sizeof(type_opts), "%s\n%s\n%s\n%s",
+           L(L_TYPE_TOGGLE), L(L_TYPE_DIMMER), L(L_TYPE_FAN), L(L_TYPE_AC));
+  lv_dropdown_set_options(dd_dev_type, type_opts);
+  lv_obj_set_width(dd_dev_type, lv_pct(100));
+  lv_obj_set_height(dd_dev_type, 40);
+  ui_style_dropdown(dd_dev_type);
 
   // Icon Type
-  lv_obj_t *l4 = lv_label_create(form);
-  lv_label_set_text(l4, L(L_ICON_TYPE));
-  lv_obj_set_style_text_color(l4, lv_color_hex(CLR_HEX_TEXT_MID), 0);
-  lv_obj_set_style_text_font(l4, &lv_font_montserrat_12, 0);
+  mk_lbl(L(L_ICON_TYPE));
   dd_icon = lv_dropdown_create(form);
   lv_dropdown_set_options(dd_icon, icon_names);
   lv_obj_set_width(dd_icon, lv_pct(100));
   lv_obj_set_height(dd_icon, 40);
   ui_style_dropdown(dd_icon);
 
+  // Favorite toggle row
+  lv_obj_t *fav_row = lv_obj_create(form);
+  lv_obj_set_size(fav_row, lv_pct(100), 40);
+  lv_obj_set_style_bg_color(fav_row, lv_color_hex(CLR_HEX_SURFACE_1), 0);
+  lv_obj_set_style_bg_opa(fav_row, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(fav_row, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+  lv_obj_set_style_border_width(fav_row, 1, 0);
+  lv_obj_set_style_radius(fav_row, 10, 0);
+  lv_obj_set_style_pad_hor(fav_row, 12, 0);
+  lv_obj_clear_flag(fav_row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *fav_lbl = lv_label_create(fav_row);
+  lv_label_set_text(fav_lbl, L(L_FAVORITES));
+  lv_obj_set_style_text_font(fav_lbl, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_color(fav_lbl, lv_color_hex(CLR_HEX_TEXT_HI), 0);
+  lv_obj_align(fav_lbl, LV_ALIGN_LEFT_MID, 0, 0);
+  sw_dev_fav = lv_switch_create(fav_row);
+  lv_obj_set_size(sw_dev_fav, 44, 24);
+  lv_obj_align(sw_dev_fav, LV_ALIGN_RIGHT_MID, 0, 0);
+  ui_style_switch(sw_dev_fav);
+
+  // State Topic
+  mk_lbl(L(L_STATE_TOPIC));
+  ta_dev_stat = ui_create_form_textarea(form, 40, L(L_STATE_TOPIC_HINT),
+                                        ta_event_cb, (void *)kb_edit);
+
+  // Command Topic
+  mk_lbl(L(L_CMD_TOPIC));
+  ta_dev_cmnd = ui_create_form_textarea(form, 40, L(L_CMD_TOPIC_HINT),
+                                        ta_event_cb, (void *)kb_edit);
+
+  // Dimmer Topic
+  mk_lbl(L(L_DIMMER_TOPIC));
+  ta_dev_dimmer = ui_create_form_textarea(form, 40, L(L_DIMMER_TOPIC_HINT),
+                                          ta_event_cb, (void *)kb_edit);
+
   // Pre-fill
   if (editDeviceIndex >= 0 && editDeviceIndex < deviceCount) {
-    lv_textarea_set_text(ta_dev_name, devices[editDeviceIndex].name);
-    lv_textarea_set_text(ta_dev_stat, devices[editDeviceIndex].state_topic);
-    lv_textarea_set_text(ta_dev_cmnd, devices[editDeviceIndex].cmnd_topic);
-    lv_textarea_set_text(ta_dev_dimmer, devices[editDeviceIndex].dimmer_topic);
-    lv_dropdown_set_selected(dd_icon, devices[editDeviceIndex].icon_type);
+    Device &d = devices[editDeviceIndex];
+    lv_textarea_set_text(ta_dev_name, d.name);
+    lv_textarea_set_text(ta_dev_room, d.room[0] ? d.room : "Living Room");
+    lv_dropdown_set_selected(dd_dev_type, d.dev_type < 4 ? d.dev_type : DEV_TOGGLE);
+    lv_dropdown_set_selected(dd_icon, d.icon_type);
+    if (d.is_favorite) lv_obj_add_state(sw_dev_fav, LV_STATE_CHECKED);
+    lv_textarea_set_text(ta_dev_stat, d.state_topic);
+    lv_textarea_set_text(ta_dev_cmnd, d.cmnd_topic);
+    lv_textarea_set_text(ta_dev_dimmer, d.dimmer_topic);
   } else {
     lv_textarea_set_text(ta_dev_name, "");
-    lv_textarea_set_text(ta_dev_stat, "homebridge//stat");
-    lv_textarea_set_text(ta_dev_cmnd, "homebridge//set");
-    lv_textarea_set_text(ta_dev_dimmer, "");
+    lv_textarea_set_text(ta_dev_room, roomCount > 0 ? rooms[0].name : "Living Room");
+    lv_dropdown_set_selected(dd_dev_type, DEV_TOGGLE);
     lv_dropdown_set_selected(dd_icon, ICON_SWITCH);
+    lv_textarea_set_text(ta_dev_stat, "");
+    lv_textarea_set_text(ta_dev_cmnd, "");
+    lv_textarea_set_text(ta_dev_dimmer, "");
   }
 }

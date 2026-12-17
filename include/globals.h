@@ -106,6 +106,11 @@ extern bool screensaverActive;
 extern int screensaverStyle; // 0=Flip Clock, 1=Minimal, 2=Screen Off, 3=Weather
 extern unsigned long screensaverTimeoutMs; // user-configurable idle timeout
 extern volatile bool webActivityDetected; // set by web callbacks, consumed by main loop
+extern volatile bool uiGridRefreshPending; // set by web handlers (Core 0), consumed on Core 1
+extern volatile bool uiLangRefreshPending; // set by /api/lang/set (Core 0), consumed on Core 1
+extern volatile bool mqttRoomSubPending;   // set by /api/rooms (Core 0), consumed by MQTT loop
+extern volatile bool uiToastPending;       // thread-safe toast trigger from Core 0
+extern char uiToastMsg[64];
 extern int gmtOffsetHours; // timezone offset in hours (e.g. 7 for GMT+7)
 extern int wifiRssi;       // WiFi signal strength in dBm (updated periodically)
 extern char currentLang[8]; // language code: "en", "th", etc.

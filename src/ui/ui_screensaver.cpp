@@ -9,8 +9,10 @@
 #include <Arduino.h>
 #include <lvgl.h>
 #include "../wifi_manager.h"
+#include "../hal.h"
 #include "../lang.h"
 #include "../stock.h"
+#include "ui_dimmer_modal.h"
 #include "ui_helpers.h"
 #include "ui_screens.h"
 #include <WiFi.h>
@@ -435,10 +437,12 @@ static void build_weather_style(lv_obj_t *wrap) {
 
   lv_obj_t *cap = wx_label(ss_wx_hr_panel, th12, CLR_HEX_TEXT_LOW);
   lv_label_set_text(cap, L(L_WX_HOURLY));
-  lv_obj_set_pos(cap, 10, 0);
+  lv_label_set_long_mode(cap, LV_LABEL_LONG_CLIP);
+  lv_obj_set_width(cap, SS_WX_HR_CAP_W - 6);
+  lv_obj_set_pos(cap, 4, 2);
   lv_obj_t *cap_rain = wx_label(ss_wx_hr_panel, &lv_font_montserrat_12, CLR_HEX_COOL);
   lv_label_set_text(cap_rain, LV_SYMBOL_TINT " %");
-  lv_obj_set_pos(cap_rain, 10, 46);
+  lv_obj_set_pos(cap_rain, 6, 46);
 
   const int slot_w = (inner_w - SS_WX_HR_CAP_W - 4) / WEATHER_HOURLY_SLOTS;
   for (int i = 0; i < WEATHER_HOURLY_SLOTS; i++) {
@@ -572,7 +576,7 @@ static void refresh_weather_style() {
       lv_obj_set_style_bg_color(ss_wx_hr_bar[i], lv_color_hex(wx_rain_hex(h.rainPct)), 0);
       lv_obj_clear_flag(ss_wx_hr_bar[i], LV_OBJ_FLAG_HIDDEN);
     } else {
-      snprintf(buf, sizeof(buf), "\xE2\x80\x93");
+      snprintf(buf, sizeof(buf), "-");
       lv_obj_add_flag(ss_wx_hr_bar[i], LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(ss_wx_hr_pct[i], buf);
@@ -634,26 +638,33 @@ static void flap_opa_anim_cb(void *obj, int32_t v) {
   lv_obj_set_style_opa((lv_obj_t *)obj, (lv_opa_t)v, 0);
 }
 
+void dismiss_screensaver() {
+  if (!screensaverActive) return;
+  screensaverActive = false;
+  lastTouchTime = millis();
+  if (ui_ScreenMain)
+    lv_scr_load_anim(ui_ScreenMain, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, true);
+  ui_ScreenSaver = NULL;
+  last_built_style = -1;
+  ss_label_date = NULL;
+  flip_hour_tens_lbl = flip_hour_ones_lbl = NULL;
+  flip_min_tens_lbl = flip_min_ones_lbl = NULL;
+  flip_sec_tens_lbl = flip_sec_ones_lbl = NULL;
+  ss_label_sysinfo = NULL;
+  ss_label_mqtt_wifi = NULL;
+  ss_minimal_time_lbl = NULL;
+  ss_colon_lbl = NULL;
+  ss_meridiem_lbl = NULL;
+  ss_content_wrap = NULL;
+  for (int _i = 0; _i < STOCK_MAX_SYMBOLS; _i++) ss_stock_lbl[_i] = NULL;
+  reset_wx_pointers();
+}
+
 void screensaver_touch_cb(lv_event_t *e) {
   if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
     if (millis() - last_ss_activation_ms < 500)
       return;
-    screensaverActive = false;
-    lastTouchTime = millis();
-    lv_scr_load_anim(ui_ScreenMain, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, true);
-    ui_ScreenSaver = NULL;
-    last_built_style = -1;
-    ss_label_date = NULL;
-    flip_hour_tens_lbl = flip_hour_ones_lbl = NULL;
-    flip_min_tens_lbl = flip_min_ones_lbl = NULL;
-    flip_sec_tens_lbl = flip_sec_ones_lbl = NULL;
-    ss_label_sysinfo = NULL;
-    ss_label_mqtt_wifi = NULL;
-    ss_minimal_time_lbl = NULL;
-    ss_colon_lbl = NULL;
-    ss_meridiem_lbl = NULL;
-    for (int _i = 0; _i < STOCK_MAX_SYMBOLS; _i++) ss_stock_lbl[_i] = NULL;
-    reset_wx_pointers();
+    dismiss_screensaver();
   }
 }
 
@@ -666,10 +677,9 @@ lv_obj_t *create_flip_flap(lv_obj_t *parent, int x_offset) {
   lv_obj_set_size(flap, SS_FLAP_W, SS_FLAP_H);
   lv_obj_align(flap, LV_ALIGN_CENTER, x_offset, SS_CLOCK_Y);
 
-  // Machined slab, flat fill. The old top-to-base gradient banded into coloured
-  // seams on this RGB565 panel — see the note in ui_helpers.h. The seam strip
-  // below still gives the flap its fold.
-  lv_obj_set_style_bg_color(flap, lv_color_hex(0x1A2029), 0);
+  // Machined slab, flat fill using the neutral R=G surface token (avoiding
+  // green cast on RGB565 ST7796 panels — see ui_helpers.h).
+  lv_obj_set_style_bg_color(flap, lv_color_hex(CLR_HEX_SURFACE_1), 0);
   lv_obj_set_style_bg_grad_dir(flap, LV_GRAD_DIR_NONE, 0);
   lv_obj_set_style_bg_opa(flap, LV_OPA_COVER, 0);
 
@@ -790,21 +800,25 @@ void build_screensaver() {
   lv_obj_set_style_clip_corner(ss_content_wrap, true, 0);
   lv_obj_clear_flag(ss_content_wrap, LV_OBJ_FLAG_SCROLLABLE);
 
-  // Wake hint — the screensaver covers the whole panel, rail included, so
-  // nothing else on screen says the display is still live and touchable.
+  // Wake hint — use Thai-aware tone-lifted font on all styles so stacked Thai
+  // vowels/tones never collide.
   lv_obj_t *ss_hint = lv_label_create(ss_content_wrap);
   lv_label_set_text(ss_hint, L(L_TAP_TO_WAKE));
-  lv_obj_set_style_text_font(ss_hint, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_font(ss_hint, th_font(12), 0);
   lv_obj_set_style_text_color(ss_hint, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
   lv_obj_set_style_text_opa(ss_hint, LV_OPA_60, 0);
-  lv_obj_align(ss_hint, LV_ALIGN_TOP_RIGHT, -SS_SIDE_PAD, 14);
+  lv_obj_align(ss_hint, LV_ALIGN_TOP_RIGHT, -SS_SIDE_PAD, 14 - TH_HEADROOM);
+
+  // Helper: positive letter_space detaches Thai combining marks from their base
+  // consonants, so only apply wide tracking to pure-ASCII labels.
+  auto is_ascii_only = [](const char *s) -> bool {
+    for (; s && *s; s++)
+      if ((unsigned char)*s >= 0x80) return false;
+    return true;
+  };
 
   // ====== STYLE 3: WEATHER ======
   if (screensaverStyle == 3) {
-    // "แตะเพื่อปลดล็อก" stacks a tone on a vowel; the Thai-aware font keeps it
-    // visible, and y moves up by its extra headroom to hold the baseline.
-    lv_obj_set_style_text_font(ss_hint, th_font(12), 0);
-    lv_obj_align(ss_hint, LV_ALIGN_TOP_RIGHT, -SS_SIDE_PAD, 14 - TH_HEADROOM);
     build_weather_style(ss_content_wrap);
     return;
   }
@@ -813,11 +827,11 @@ void build_screensaver() {
   if (screensaverStyle == 1) {
     // Panel title — quiet eyebrow above the clock
     lv_obj_t *m_title = lv_label_create(ss_content_wrap);
-    lv_label_set_text(m_title,
-                      (panelTitle[0] != '\0') ? panelTitle : L(L_SMART_HOME));
-    lv_obj_set_style_text_font(m_title, &lv_font_montserrat_12, 0);
+    const char *mt = (panelTitle[0] != '\0') ? panelTitle : L(L_SMART_HOME);
+    lv_label_set_text(m_title, mt);
+    lv_obj_set_style_text_font(m_title, th_font(12), 0);
     lv_obj_set_style_text_color(m_title, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
-    lv_obj_set_style_text_letter_space(m_title, 4, 0);
+    if (is_ascii_only(mt)) lv_obj_set_style_text_letter_space(m_title, 4, 0);
     lv_obj_align(m_title, LV_ALIGN_CENTER, 0, -78);
 
     // Large time — centered, wide letter spacing
@@ -856,10 +870,10 @@ void build_screensaver() {
 
     // Weather
     ss_label_sysinfo = lv_label_create(ss_content_wrap);
-    lv_obj_set_style_text_font(ss_label_sysinfo, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(ss_label_sysinfo, th_font(14), 0);
     lv_obj_set_style_text_color(ss_label_sysinfo, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
     lv_label_set_long_mode(ss_label_sysinfo, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(ss_label_sysinfo, SCREEN_WIDTH - 40, SS_ROW_H);
+    lv_obj_set_size(ss_label_sysinfo, SCREEN_WIDTH - 40, SS_ROW_H + TH_HEADROOM);
     lv_obj_set_style_text_align(ss_label_sysinfo, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(ss_label_sysinfo, "");
     lv_obj_align(ss_label_sysinfo, LV_ALIGN_CENTER, 0, 44);
@@ -871,7 +885,7 @@ void build_screensaver() {
     lv_obj_set_style_bg_opa(m_rule, LV_OPA_50, 0);
 
     ss_label_mqtt_wifi = lv_label_create(ss_content_wrap);
-    lv_obj_set_style_text_font(ss_label_mqtt_wifi, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(ss_label_mqtt_wifi, th_font(14), 0);
     lv_obj_set_style_text_color(ss_label_mqtt_wifi, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
     lv_label_set_recolor(ss_label_mqtt_wifi, true);
     lv_obj_set_style_text_align(ss_label_mqtt_wifi, LV_TEXT_ALIGN_CENTER, 0);
@@ -887,10 +901,10 @@ void build_screensaver() {
   lv_obj_t *ss_title = lv_label_create(ss_content_wrap);
   const char *title = (panelTitle[0] != '\0') ? panelTitle : L(L_SMART_HOME);
   lv_label_set_text(ss_title, title);
-  lv_obj_set_style_text_font(ss_title, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_font(ss_title, th_font(12), 0);
   lv_obj_set_style_text_color(ss_title, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
-  lv_obj_set_style_text_letter_space(ss_title, 4, 0);
-  lv_obj_align(ss_title, LV_ALIGN_TOP_MID, 0, 14);
+  if (is_ascii_only(title)) lv_obj_set_style_text_letter_space(ss_title, 4, 0);
+  lv_obj_align(ss_title, LV_ALIGN_TOP_MID, 0, 14 - TH_HEADROOM);
 
   // Date — one step up in the hierarchy from the title
   ss_label_date = lv_label_create(ss_content_wrap);
@@ -995,8 +1009,18 @@ void build_screensaver() {
 } // end build_screensaver
 
 void show_screensaver() {
+  hide_dimmer_modal();
   screensaverActive = true;
   last_ss_activation_ms = millis();
+  // Style 2 ("Screen Off") shuts off the backlight completely; other styles
+  // dim down to 80 without ever boosting above the user's chosen brightness.
+  if (screensaverStyle == 2) {
+    hal_lcd_set_brightness(0);
+  } else {
+    int dim = displayBrightness < 80 ? displayBrightness : 80;
+    if (dim < 10) dim = 10;
+    hal_lcd_set_brightness(dim);
+  }
   build_screensaver();
   update_screensaver();
   lv_scr_load_anim(ui_ScreenSaver, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, false);
@@ -1044,15 +1068,16 @@ void update_screensaver() {
   // nothing you could act on from across the room.
   int on_count = 0, total_count = 0;
   ui_count_visible_devices(&on_count, &total_count);
-  char onBuf[24];
+  char onBuf[48];
   snprintf(onBuf, sizeof(onBuf), L(L_ON_COUNT), on_count);
+  trim_partial_utf8(onBuf);
 
-  char netBuf[112];
+  char netBuf[128];
   snprintf(netBuf, sizeof(netBuf),
            "#%s " LV_SYMBOL_WIFI "#   #%s " LV_SYMBOL_UPLOAD "#   #%s %s#",
            isWifiConnected ? "34D399" : "EF4444",
            isMqttConnected ? "34D399" : "EF4444",
-           on_count > 0 ? "F59E0B" : "6B7688", onBuf);
+           on_count > 0 ? "F59E0B" : "9C9CA8", onBuf);
 
   // --- AM/PM flag (both styles; empty string in 24-hour mode) ---
   if (ss_meridiem_lbl &&

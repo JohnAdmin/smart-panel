@@ -84,6 +84,18 @@ const char index_html[] PROGMEM = R"rawliteral(
             -webkit-backdrop-filter: blur(16px);
         }
 
+        /* Offline / AP-mode fallback utilities when Tailwind CDN is unreachable */
+        .hidden { display: none !important; }
+        .flex { display: flex; }
+        .grid { display: grid; }
+        .items-center { align-items: center; }
+        .justify-between { justify-content: space-between; }
+        .gap-2 { gap: 0.5rem; }
+        .gap-3 { gap: 0.75rem; }
+        .gap-4 { gap: 1rem; }
+        .w-full { width: 100%; }
+        input, select, textarea { background-color: rgba(15, 23, 42, 0.75); color: #F0F4F8; border: 1px solid #334155; border-radius: 0.5rem; padding: 0.5rem 0.75rem; }
+
         /* Keep focus visible and consistent for keyboard users */
         button:focus-visible,
         [role="tab"]:focus-visible,
@@ -91,7 +103,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         select:focus-visible,
         textarea:focus-visible,
         a:focus-visible {
-            outline: 2px solid #22c55e;
+            outline: 2px solid #3B82F6;
             outline-offset: 2px;
         }
 
@@ -142,26 +154,37 @@ const char index_html[] PROGMEM = R"rawliteral(
 
     <!-- Header -->
     <header class="glass-header border-b border-borderDark sticky top-0 z-50 shadow-lg">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row gap-4 justify-between items-center">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap gap-3 justify-between items-center">
             <div class="flex items-center gap-3">
                 <div class="bg-primary/15 p-2 rounded-lg border border-primary/30 text-primary">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor">
                         <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" />
                     </svg>
                 </div>
-                <h1 class="text-2xl font-bold text-slate-100">Smart Control Panel</h1>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold text-slate-100 leading-tight">Smart Control Panel</h1>
+                    <span id="dirty-badge" class="hidden inline-flex items-center gap-1 text-[11px] font-medium text-amber-400">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Unsaved changes
+                    </span>
+                </div>
             </div>
-            <!-- Language switcher -->
-            <div class="flex items-center gap-1 bg-slate-900/60 rounded-lg border border-slate-700/60 p-1" role="group" aria-label="Language">
-                <button id="lang-en" type="button" onclick="setLang('en')" class="lang-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 text-slate-400 hover:text-slate-200" aria-pressed="false">EN</button>
-                <button id="lang-th" type="button" onclick="setLang('th')" class="lang-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 text-slate-400 hover:text-slate-200" aria-pressed="false">ภาษาไทย</button>
+            <div class="flex items-center gap-2 flex-wrap">
+                <!-- Language switcher -->
+                <div class="flex items-center gap-1 bg-slate-900/60 rounded-lg border border-slate-700/60 p-1" role="group" aria-label="Language">
+                    <button id="lang-en" type="button" onclick="setLang('en')" class="lang-btn px-2.5 py-1 rounded-md text-xs font-semibold transition-all duration-200 text-slate-400 hover:text-slate-200" aria-pressed="false">EN</button>
+                    <button id="lang-th" type="button" onclick="setLang('th')" class="lang-btn px-2.5 py-1 rounded-md text-xs font-semibold transition-all duration-200 text-slate-400 hover:text-slate-200" aria-pressed="false">ภาษาไทย</button>
+                </div>
+                <button type="button" onclick="restartPanel()" id="restartBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-medium py-2 px-3.5 rounded-lg transition-all flex items-center gap-1.5 text-sm" title="Restart Panel">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                    <span class="hidden sm:inline">Restart</span>
+                </button>
+                <button type="button" onclick="saveConfiguration()" id="saveBtn" class="bg-gradient-to-r from-primary to-primaryHover hover:from-primaryHover hover:to-blue-700 text-white font-semibold py-2 px-5 rounded-lg shadow-lg shadow-primary/30 transition-all duration-200 flex items-center gap-2 justify-center ring-1 ring-white/10 text-sm">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                    </svg>
+                    Save Changes
+                </button>
             </div>
-            <button onclick="saveConfiguration()" id="saveBtn" class="bg-gradient-to-r from-primary to-primaryHover hover:from-primaryHover hover:to-blue-700 text-white font-semibold py-2.5 px-6 rounded-lg shadow-lg shadow-primary/30 hover:shadow-primary/50 transition-all duration-300 transform hover:-translate-y-1 flex items-center gap-2 w-full md:w-auto justify-center ring-1 ring-white/10">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                  <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                </svg>
-                Save & Restart
-            </button>
         </div>
     </header>
 
@@ -305,17 +328,34 @@ const char index_html[] PROGMEM = R"rawliteral(
                         </div>
                     </div>
                     
-                    <div>
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">Physical Screen Theme</label>
-                        <select id="theme_dark" class="w-full bg-slate-900/50 border border-slate-700 rounded-2xl px-4 py-3 text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all shadow-inner appearance-none cursor-pointer mb-4">
-                            <option value="true">Dark Mode (Recommended)</option>
-                            <option value="false">Light Mode</option>
-                        </select>
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">Grid Layout</label>
-                        <select id="large_tiles" class="w-full bg-slate-900/50 border border-slate-700 rounded-lg px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all shadow-inner appearance-none cursor-pointer mb-4">
-                            <option value="false">6-Tile Layout (3 Columns)</option>
-                            <option value="true">4-Tile Layout (Large Tiles)</option>
-                        </select>
+                    <div class="space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label for="home_layout" class="block text-sm font-medium text-slate-300 mb-1.5">Home Layout</label>
+                                <select id="home_layout" onchange="markDirty()" class="w-full bg-slate-900/50 border border-slate-700 rounded-lg px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all shadow-inner appearance-none cursor-pointer">
+                                    <option value="0">Grid Cards (Default)</option>
+                                    <option value="1">List Rows (with Switches)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="large_tiles" class="block text-sm font-medium text-slate-300 mb-1.5">Tile Size</label>
+                                <select id="large_tiles" onchange="markDirty()" class="w-full bg-slate-900/50 border border-slate-700 rounded-lg px-4 py-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all shadow-inner appearance-none cursor-pointer">
+                                    <option value="false">2-Column Grid (Standard)</option>
+                                    <option value="true">1-Column (Large Tiles)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                            <div>
+                                <label for="brightness" class="block text-sm font-medium text-slate-300 mb-1.5">Display Brightness: <span id="brightness-display" class="text-primary font-mono">100%</span></label>
+                                <input type="range" id="brightness" min="10" max="255" step="5" value="255" oninput="updateBrightnessDisplay(this.value); markDirty()" class="w-full accent-blue-500">
+                            </div>
+                            <div class="flex items-center justify-between bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-3">
+                                <label for="haptic_enabled" class="text-sm font-medium text-slate-300 cursor-pointer">Touch Haptic Feedback</label>
+                                <input type="checkbox" id="haptic_enabled" onchange="markDirty()" checked class="h-4 w-4 accent-blue-500 cursor-pointer">
+                            </div>
+                        </div>
+                        <input type="hidden" id="theme_dark" value="true">
                     </div>
 
                     <!-- Web Portal Authentication -->
@@ -380,8 +420,8 @@ const char index_html[] PROGMEM = R"rawliteral(
                         </h3>
                         <div class="flex flex-col gap-3">
                             <label class="block">
-                                <span class="text-xs font-medium text-slate-400 mb-1.5 block">Upload JPEG (480x320)</span>
-                                <input type="file" id="wallpaper-file" accept="image/jpeg,image/jpg" class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-primary/20 file:text-primary hover:file:bg-primary/30 cursor-pointer">
+                                <span class="text-xs font-medium text-slate-400 mb-1.5 block">Upload Image (JPEG / PNG / BMP, 480x320)</span>
+                                <input type="file" id="wallpaper-file" accept="image/jpeg,image/jpg,image/png,image/bmp" class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-primary/20 file:text-primary hover:file:bg-primary/30 cursor-pointer">
                             </label>
                             <div class="flex gap-2">
                                 <button onclick="uploadWallpaper()" class="bg-primary/80 hover:bg-primary text-white text-sm font-semibold py-2 px-4 rounded-lg transition-all duration-200 flex items-center gap-2">
@@ -409,20 +449,29 @@ const char index_html[] PROGMEM = R"rawliteral(
                         </div>
                     </div>
                 </div>
-                <!-- Screensaver Timeout -->
+                <!-- Screensaver Style & Timer -->
                 <div class="space-y-4">
-                    <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-wider">Screensaver Timer</h3>
-                    <p class="text-xs text-slate-500">How long the screen should be idle before the screensaver activates.</p>
+                    <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-wider">Screensaver Settings</h3>
                     <div>
-                        <label class="block text-sm font-medium text-slate-300 mb-1.5">Idle Timeout: <span id="timeout-display">2 min</span></label>
-                        <input type="range" id="ss_timeout" min="30" max="600" step="30" value="120" oninput="updateTimeoutDisplay(this.value)" class="w-full accent-purple-500">
+                        <label for="ss_style" class="block text-sm font-medium text-slate-300 mb-1.5">Screensaver Style</label>
+                        <select id="ss_style" onchange="markDirty()" class="w-full bg-slate-900/50 border border-slate-700 rounded-lg px-4 py-2.5 text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary/50 appearance-none cursor-pointer">
+                            <option value="0">Flip Clock</option>
+                            <option value="1">Minimal Clock</option>
+                            <option value="2">Screen Off (Backlight Off)</option>
+                            <option value="3">Weather Forecast</option>
+                        </select>
+                    </div>
+                    <p class="text-xs text-slate-500">How long the screen should be idle before the screensaver activates (0 = Never).</p>
+                    <div>
+                        <label for="ss_timeout" class="block text-sm font-medium text-slate-300 mb-1.5">Idle Timeout: <span id="timeout-display" class="text-primary font-semibold">2 min</span></label>
+                        <input type="range" id="ss_timeout" min="0" max="600" step="30" value="120" oninput="updateTimeoutDisplay(this.value)" class="w-full accent-purple-500">
                         <div class="flex justify-between text-xs text-slate-500 mt-1">
-                            <span>30 sec</span><span>10 min</span>
+                            <span>Never</span><span>2 min</span><span>5 min</span><span>10 min</span>
                         </div>
                     </div>
-                    <button onclick="saveScreensaverTimeout()" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2 px-5 rounded-lg border border-slate-600 transition-all duration-200 flex items-center gap-2 w-max">
+                    <button type="button" onclick="saveScreensaverTimeout()" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2 px-5 rounded-lg border border-slate-600 transition-all duration-200 flex items-center gap-2 w-max">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" /></svg>
-                        Save Timeout
+                        Save Screensaver
                     </button>
                 </div>
             </div>
@@ -440,9 +489,9 @@ const char index_html[] PROGMEM = R"rawliteral(
                 <span id="schedule-count" class="bg-teal-500/20 text-teal-300 text-xs font-bold px-2.5 py-1 rounded-full">0</span>
             </div>
             <div class="p-6">
-                <div class="flex items-center justify-between mb-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                     <p class="text-slate-400 text-sm">Trigger scenes automatically at scheduled times. Max 16 schedules.</p>
-                    <div class="flex gap-2">
+                    <div class="flex gap-2 flex-wrap">
                         <button onclick="addScheduleCard()" class="bg-teal-600 hover:bg-teal-500 text-white font-semibold py-2 px-5 rounded-lg border border-teal-500 transition-all duration-200 flex items-center gap-2 shadow-lg shadow-teal-500/10">
                             + Add Schedule
                         </button>
@@ -480,6 +529,10 @@ const char index_html[] PROGMEM = R"rawliteral(
                             <div class="text-lg font-semibold text-slate-200" id="si-rssi">--</div>
                         </div>
                         <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-700/30">
+                            <div class="text-xs text-slate-500 mb-1">MQTT Status</div>
+                            <div class="text-lg font-semibold text-slate-200" id="si-mqtt">--</div>
+                        </div>
+                        <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-700/30">
                             <div class="text-xs text-slate-500 mb-1">Uptime</div>
                             <div class="text-lg font-semibold text-slate-200" id="si-uptime">--</div>
                         </div>
@@ -498,6 +551,14 @@ const char index_html[] PROGMEM = R"rawliteral(
                         <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-700/30">
                             <div class="text-xs text-slate-500 mb-1">IP Address</div>
                             <div class="text-lg font-semibold text-slate-200" id="si-ip">--</div>
+                        </div>
+                        <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-700/30">
+                            <div class="text-xs text-slate-500 mb-1">Firmware</div>
+                            <div class="text-lg font-semibold text-slate-200" id="si-fw">--</div>
+                        </div>
+                        <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-700/30">
+                            <div class="text-xs text-slate-500 mb-1">Chip Temp</div>
+                            <div class="text-lg font-semibold text-slate-200" id="si-temp">--</div>
                         </div>
                     </div>
                 </div>
@@ -573,7 +634,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                         <span id="device-count" class="text-xs font-semibold bg-primary/20 text-primary border border-primary/30 py-1 px-2.5 rounded-full ml-3"></span>
                     </h2>
                 </div>
-                <button onclick="addDeviceCard()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-medium py-2 px-6 rounded-2xl flex items-center gap-2 transition-all shadow-md group hover:shadow-primary/20 hover:border-primary/50 duration-300 whitespace-nowrap">
+                <button type="button" onclick="addDeviceCard()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-medium py-2 px-5 rounded-lg flex items-center gap-2 transition-all shadow-md group hover:border-primary/50 duration-200 whitespace-nowrap">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 flex-shrink-0 text-slate-400 group-hover:text-primary transition-colors" viewBox="0 0 20 20" fill="currentColor">
                       <path fill-rule="evenodd" d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z" clip-rule="evenodd" />
                     </svg>
@@ -592,7 +653,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                     <button onclick="saveRoomsAPI()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 hover:border-primary/50 text-slate-200 text-xs font-medium py-1.5 px-4 rounded-lg transition-all">Save Rooms</button>
                 </div>
                 <div id="rooms-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-                <p class="mt-3 text-[11px] text-slate-500">Climate topic is optional. Publish <code class="text-slate-400">{"t":26.5,"h":58}</code> (or <code class="text-slate-400">temperature</code>/<code class="text-slate-400">humidity</code>, or a bare number for temperature) and the room card shows it. Restart the panel after changing a topic so it re-subscribes.</p>
+                <p class="mt-3 text-[11px] text-slate-500">Climate topic is optional. Publish <code class="text-slate-400">{"t":26.5,"h":58}</code> (or <code class="text-slate-400">temperature</code>/<code class="text-slate-400">humidity</code>, or a bare number for temperature). Changes subscribe live without reboot.</p>
             </div>
 
             <!-- Device Search -->
@@ -622,13 +683,13 @@ const char index_html[] PROGMEM = R"rawliteral(
                     </h2>
                 </div>
                 <div class="flex gap-2">
-                    <button onclick="addSceneCard()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-medium py-2 px-6 rounded-2xl flex items-center gap-2 transition-all shadow-md group hover:shadow-primary/20 hover:border-primary/50 duration-300">
+                    <button type="button" onclick="addSceneCard()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-medium py-2 px-5 rounded-lg flex items-center gap-2 transition-all shadow-md group hover:border-primary/50 duration-200">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-400 group-hover:text-primary transition-colors" viewBox="0 0 20 20" fill="currentColor">
                           <path fill-rule="evenodd" d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z" clip-rule="evenodd" />
                         </svg>
                         Add Scene
                     </button>
-                    <button onclick="saveScenesAPI()" class="bg-gradient-to-r from-primary to-primaryHover hover:from-primaryHover hover:to-orange-600 text-white font-semibold py-2 px-5 rounded-2xl shadow-lg shadow-primary/20 transition-all duration-300 flex items-center gap-2">
+                    <button type="button" onclick="saveScenesAPI()" class="bg-gradient-to-r from-primary to-primaryHover hover:from-primaryHover hover:to-blue-700 text-white font-semibold py-2 px-5 rounded-lg shadow-lg shadow-primary/20 transition-all duration-200 flex items-center gap-2">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" /></svg>
                         Save Scenes
                     </button>
@@ -693,7 +754,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                     </div>
 
                     <!-- Save button -->
-                    <button onclick="saveStockConfig()" class="bg-gradient-to-r from-primary to-primaryHover hover:from-primaryHover hover:to-orange-600 text-white font-semibold py-2.5 px-8 rounded-lg shadow-lg shadow-primary/20 transition-all duration-300 flex items-center gap-2">
+                    <button type="button" onclick="saveStockConfig()" class="bg-gradient-to-r from-primary to-primaryHover hover:from-primaryHover hover:to-blue-700 text-white font-semibold py-2.5 px-8 rounded-lg shadow-lg shadow-primary/20 transition-all duration-200 flex items-center gap-2">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" /></svg>
                         Save & Apply
                     </button>
@@ -703,7 +764,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     </main>
 
     <!-- Room Management Modal -->
-    <div id="room-modal" class="fixed inset-0 z-50 hidden items-center justify-center">
+    <div id="room-modal" role="dialog" aria-modal="true" aria-label="Manage Rooms" class="fixed inset-0 z-50 hidden items-center justify-center">
         <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" onclick="closeRoomModal()"></div>
         <div class="relative bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden animate-fade-in-up">
             <div class="px-6 py-4 border-b border-slate-700/50 flex justify-between items-center">
@@ -723,7 +784,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     </div>
 
     <!-- Toast Notification -->
-    <div id="toast" class="fixed bottom-6 right-6 transform translate-y-24 opacity-0 transition-all duration-300 bg-emerald-500 text-white px-6 py-4 rounded-lg shadow-lg shadow-emerald-500/20 flex items-center gap-3 z-50 pointer-events-none">
+    <div id="toast" role="status" aria-live="polite" class="fixed bottom-6 right-6 transform translate-y-24 opacity-0 transition-all duration-300 bg-emerald-500 text-white px-6 py-4 rounded-lg shadow-lg shadow-emerald-500/20 flex items-center gap-3 z-50 pointer-events-none">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
@@ -879,8 +940,53 @@ const char index_html[] PROGMEM = R"rawliteral(
         }
     }
 
+    let isDirty = false;
+    let initialNetSnapshot = '';
+    let toastTimer = null;
+
+    function markDirty() {
+        isDirty = true;
+        const b = document.getElementById('dirty-badge');
+        if (b) b.classList.remove('hidden');
+    }
+    function clearDirty() {
+        isDirty = false;
+        const b = document.getElementById('dirty-badge');
+        if (b) b.classList.add('hidden');
+    }
+    function getNetSnapshot() {
+        return JSON.stringify([
+            document.getElementById('wifi_ssid').value,
+            document.getElementById('wifi_pass').value,
+            document.getElementById('mqtt_srv').value,
+            document.getElementById('mqtt_port').value,
+            document.getElementById('mqtt_usr').value,
+            document.getElementById('mqtt_pwd').value,
+            document.getElementById('web_user').value,
+            document.getElementById('web_pass').value,
+            document.getElementById('gmt_offset').value
+        ]);
+    }
+    function updateBrightnessDisplay(val) {
+        const pct = Math.round((parseInt(val) / 255) * 100);
+        const el = document.getElementById('brightness-display');
+        if (el) el.innerText = pct + '%';
+    }
+
+    window.addEventListener('beforeunload', (e) => {
+        if (isDirty) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeRoomModal();
+    });
+
     // ---- Language switcher ----
     async function setLang(code) {
+        if (isDirty && !confirm('You have unsaved changes. Switch language and reload?')) return;
         try {
             await fetch('/api/lang/set', {
                 method: 'POST',
@@ -888,10 +994,12 @@ const char index_html[] PROGMEM = R"rawliteral(
                 body: JSON.stringify({code})
             });
         } catch(e) { /* best-effort */ }
+        clearDirty();
         location.reload();
     }
 
     function initLangButtons(activeLang) {
+        document.documentElement.lang = activeLang === 'th' ? 'th' : 'en';
         document.querySelectorAll('.lang-btn').forEach(btn => {
             const code = btn.id.replace('lang-', '');
             const active = (code === activeLang);
@@ -899,25 +1007,13 @@ const char index_html[] PROGMEM = R"rawliteral(
         });
     }
 
-    let keepAliveTimer = null;
-    function startPanelKeepAlive() {
-        if (keepAliveTimer) clearInterval(keepAliveTimer);
-        keepAliveTimer = setInterval(() => {
-            if (document.visibilityState !== 'visible') return;
-            fetch('/api/lang', { cache: 'no-store' }).catch(() => {});
-        }, 15000);
-    }
-
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-            fetch('/api/lang', { cache: 'no-store' }).catch(() => {});
-        }
-    });
-
     // Fetch all data sequentially on load to avoid overwhelming ESP32
     window.onload = async function() {
-        startPanelKeepAlive();
         initTabKeyboardNavigation();
+        // Track dirty state on Network tab inputs
+        document.querySelectorAll('#tab-network input, #tab-network select').forEach(el => {
+            el.addEventListener('change', markDirty);
+        });
         // Detect current lang from /api/lang and highlight switcher
         fetch('/api/lang').then(r=>r.json()).then(dict=>{
             const lang = (dict && dict._lang) ? dict._lang : (dict && Object.keys(dict).length>1 ? 'th' : 'en');
@@ -940,19 +1036,31 @@ const char index_html[] PROGMEM = R"rawliteral(
             document.getElementById('panel_title').value = data.panel_title || 'Hero Home Panel';
             document.getElementById('theme_dark').value = data.theme_dark !== undefined ? data.theme_dark.toString() : 'true';
             document.getElementById('large_tiles').value = data.large_tiles !== undefined ? data.large_tiles.toString() : 'false';
+            if (document.getElementById('home_layout'))
+                document.getElementById('home_layout').value = data.home_layout !== undefined ? String(data.home_layout) : '0';
+            if (document.getElementById('brightness')) {
+                const br = data.brightness !== undefined ? data.brightness : 255;
+                document.getElementById('brightness').value = br;
+                updateBrightnessDisplay(br);
+            }
+            if (document.getElementById('haptic_enabled'))
+                document.getElementById('haptic_enabled').checked = data.haptic !== undefined ? !!data.haptic : true;
+            if (document.getElementById('ss_style'))
+                document.getElementById('ss_style').value = data.ss_style !== undefined ? String(data.ss_style) : '0';
             document.getElementById('time_24h').value = data.time_24h !== undefined ? data.time_24h.toString() : 'true';
             document.getElementById('gmt_offset').value = data.gmt_offset !== undefined ? data.gmt_offset.toString() : '7';
             document.getElementById('web_user').value = data.web_user || 'admin';
             document.getElementById('web_pass').value = data.web_pass || 'admin';
             devices = data.devices || [];
             renderDevices();
-            loadRoomsAPI(); // rooms come from their own endpoint
-            // Sync lang switcher with saved config
+            await loadRoomsAPI();
             if (data.lang) initLangButtons(data.lang);
-            if (data.ss_timeout) {
+            if (data.ss_timeout !== undefined) {
                 document.getElementById('ss_timeout').value = data.ss_timeout;
                 updateTimeoutDisplay(data.ss_timeout);
             }
+            initialNetSnapshot = getNetSnapshot();
+            clearDirty();
         } catch(err) {
             console.error('Failed to fetch config:', err);
             document.getElementById('devices-list').innerHTML = '<div class="col-span-full text-center py-12 text-red-400">Failed to load configuration. Make sure Panel is online.</div>';
@@ -978,7 +1086,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         const rooms = [...new Set(devices.map(d => d.room).filter(r => r && r.trim()))];
         if (currentRoom && !rooms.includes(currentRoom)) rooms.push(currentRoom);
         rooms.sort();
-        let html = rooms.map(r => `<option value="${r}" ${r === currentRoom ? 'selected' : ''}>${r}</option>`).join('');
+        let html = rooms.map(r => `<option value="${escHtml(r)}" ${r === currentRoom ? 'selected' : ''}>${escHtml(r)}</option>`).join('');
         html += '<option value="__add_new__">+ Add new room...</option>';
         html += '<option value="__del_room__">Manage rooms...</option>';
         return html;
@@ -1015,7 +1123,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0h4" /></svg>
                         </div>
                         <div class="min-w-0">
-                            <div class="font-medium text-slate-200 truncate">${r}</div>
+                            <div class="font-medium text-slate-200 truncate">${escHtml(r)}</div>
                             <div class="text-xs text-slate-500">${count} devices</div>
                         </div>
                     </div>
@@ -1044,20 +1152,24 @@ const char index_html[] PROGMEM = R"rawliteral(
 
     function deleteRoom(roomName, btn) {
         const count = devices.filter(d => d.room === roomName).length;
+        if (!confirm('Remove room "' + roomName + '"? ' + count + ' device(s) will be moved to Living Room.')) return;
         const card = btn.closest('div.flex');
-        card.style.transition = 'all 0.3s';
+        card.style.transition = 'all 0.25s';
         card.style.opacity = '0';
         card.style.transform = 'translateX(20px)';
         setTimeout(() => {
-            devices.forEach(d => { if (d.room === roomName) d.room = ''; });
+            devices.forEach(d => { if (d.room === roomName) d.room = 'Living Room'; });
+            ROOMS = ROOMS.filter(rm => rm.name !== roomName);
+            markDirty();
             card.remove();
             renderDevices();
-            showToast('Room "' + roomName + '" deleted (' + count + ' devices unassigned)');
+            renderRooms();
+            showToast('Room "' + roomName + '" removed.');
             const body = document.getElementById('room-modal-body');
             if (!body.querySelector('div.flex')) {
                 body.innerHTML = '<div class="text-center py-8 text-slate-500">All rooms deleted</div>';
             }
-        }, 300);
+        }, 250);
     }
 
     function renameRoom(oldName, btn) {
@@ -1066,10 +1178,14 @@ const char index_html[] PROGMEM = R"rawliteral(
         const trimmed = newName.trim();
         const count = devices.filter(d => d.room === oldName).length;
         devices.forEach(d => { if (d.room === oldName) d.room = trimmed; });
+        const rmObj = ROOMS.find(rm => rm.name === oldName);
+        if (rmObj) rmObj.name = trimmed;
+        markDirty();
         renderDevices();
+        renderRooms();
         closeRoomModal();
         manageRooms();
-        showToast('Renamed "' + oldName + '" -> "' + trimmed + '" (' + count + ' devices)');
+        showToast('Renamed "' + oldName + '" -> "' + trimmed + '" (' + count + ' devices). Click Save Changes to persist.');
     }
 
     // ── Weather city picker ──────────────────────────────────────────────
@@ -1218,131 +1334,154 @@ const char index_html[] PROGMEM = R"rawliteral(
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ rooms: ROOMS })
             });
-            showToast(r.ok ? 'Rooms saved. Restart the panel to re-subscribe.' : 'Save failed', !r.ok);
+            showToast(r.ok ? 'Rooms saved and subscribed live!' : 'Save failed', !r.ok);
         } catch (e) { showToast('Save failed', true); }
+    }
+
+    function moveDevice(index, dir) {
+        const target = index + dir;
+        if (target < 0 || target >= devices.length) return;
+        const tmp = devices[index];
+        devices[index] = devices[target];
+        devices[target] = tmp;
+        markDirty();
+        renderDevices();
+    }
+
+    function duplicateDevice(index) {
+        if (devices.length >= MAX_DEVICES) { showToast('Max devices reached.', true); return; }
+        const copy = Object.assign({}, devices[index]);
+        copy.name = (copy.name || 'Device') + ' (Copy)';
+        copy.status = false;
+        devices.splice(index + 1, 0, copy);
+        markDirty();
+        renderDevices();
+        showToast('Device duplicated.');
+    }
+
+    async function testDevice(index, btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const r = await fetch('/api/device/test', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ index })
+            });
+            if (r.ok) {
+                const d = await r.json();
+                devices[index].status = !!d.status;
+                if (d.brightness !== undefined) devices[index].brightness = d.brightness;
+                renderDevices();
+                showToast((devices[index].name || 'Device') + ' -> ' + (d.status ? 'ON' : 'OFF'));
+            } else {
+                showToast('Test failed: save new devices before testing.', true);
+            }
+        } catch (e) {
+            showToast('Network error testing device.', true);
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     }
 
     function renderDevices() {
         const list = document.getElementById('devices-list');
-        list.innerHTML = '';
-        
         document.getElementById('device-count').innerText = `Devices: ${devices.length}`;
 
-        devices.forEach((dev, index) => {
-            let optionsHtml = ICON_OPTIONS.map(opt => 
+        const cardsHtml = devices.map((dev, index) => {
+            const optionsHtml = ICON_OPTIONS.map(opt =>
                 `<option value="${opt.value}" ${dev.icon_type == opt.value ? 'selected' : ''}>${opt.text}</option>`
             ).join('');
+            const currentIcon = ICON_OPTIONS.find(opt => opt.value == (dev.icon_type || 0)) || ICON_OPTIONS[0];
+            const isPanelStatus = (dev.state_topic || '').trim() === 'sc01/status';
+            const isOn = !!dev.status;
 
-            // Get SVG for currently selected icon
-            let currentIcon = ICON_OPTIONS.find(opt => opt.value == (dev.icon_type || 0)) || ICON_OPTIONS[0];
-
-            list.innerHTML += `
-                <div class="bg-cardDark rounded-2xl shadow-lg border border-borderDark overflow-hidden flex flex-col group relative transition-all duration-500 hover:shadow-2xl hover:border-slate-500 hover:-translate-y-2 hover:bg-slate-800/80 ring-1 ring-white/5">
-                    <div class="px-5 py-3.5 border-b border-borderDark bg-slate-800/40 flex justify-between items-center group-hover:bg-slate-800/70 transition-colors">
-                        <div class="font-semibold text-slate-200 flex items-center gap-2">
-                            <span class="bg-primary/20 text-primary border border-primary/30 text-xs px-2 py-0.5 rounded shadow-sm font-mono">ID:${index + 1}</span>
-                            <span class="truncate max-w-[200px]" title="${escHtml(dev.name)}">${escHtml(dev.name) || 'Unnamed'}</span>
+            return `
+                <div class="bg-cardDark rounded-2xl shadow-lg border ${isOn ? 'border-amber-500/40' : 'border-borderDark'} overflow-hidden flex flex-col group relative transition-colors duration-200 hover:border-slate-500 ring-1 ring-white/5">
+                    <div class="px-4 py-3 border-b border-borderDark bg-slate-800/40 flex justify-between items-center gap-2">
+                        <div class="font-semibold text-slate-200 flex items-center gap-2 min-w-0">
+                            <span class="bg-primary/20 text-primary border border-primary/30 text-xs px-2 py-0.5 rounded font-mono flex-shrink-0">#${index + 1}</span>
+                            <span class="truncate" title="${escHtml(dev.name)}">${escHtml(dev.name) || 'Unnamed'}</span>
+                            ${isPanelStatus ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-400 flex-shrink-0">System</span>' : ''}
                         </div>
-                        <button onclick="removeDevice(${index})" class="text-slate-500 hover:text-red-400 p-1.5 rounded-lg hover:bg-red-400/10 transition-colors flex items-center gap-1 text-sm font-medium" title="Delete Device">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                              <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
-                            </svg> Delete
-                        </button>
+                        <div class="flex items-center gap-1 flex-shrink-0">
+                            ${!isPanelStatus ? `<button type="button" onclick="testDevice(${index}, this)" class="text-xs font-semibold px-2 py-1 rounded-md border transition-colors ${isOn ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30' : 'bg-slate-700/60 text-slate-300 border-slate-600 hover:text-white'}" title="Test Toggle">${isOn ? 'ON' : 'OFF'}</button>` : ''}
+                            <button type="button" onclick="moveDevice(${index}, -1)" ${index === 0 ? 'disabled' : ''} class="text-slate-400 hover:text-white disabled:opacity-30 p-1 rounded hover:bg-slate-700" title="Move Up" aria-label="Move Up">&#8593;</button>
+                            <button type="button" onclick="moveDevice(${index}, 1)" ${index === devices.length - 1 ? 'disabled' : ''} class="text-slate-400 hover:text-white disabled:opacity-30 p-1 rounded hover:bg-slate-700" title="Move Down" aria-label="Move Down">&#8595;</button>
+                            <button type="button" onclick="duplicateDevice(${index})" class="text-slate-400 hover:text-primary p-1 rounded hover:bg-slate-700" title="Duplicate" aria-label="Duplicate">&#10697;</button>
+                            <button type="button" onclick="removeDevice(${index})" class="text-slate-400 hover:text-red-400 p-1 rounded hover:bg-red-400/10" title="Delete Device" aria-label="Delete Device">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                  <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
+                                </svg>
+                            </button>
+                        </div>
                     </div>
-                    
-                    <div class="p-5 flex-1 space-y-4">
-                        <div class="flex items-center gap-3 mb-3">
+
+                    <div class="p-5 flex-1 space-y-3.5">
+                        ${isPanelStatus ? '<div class="text-xs text-slate-400 bg-slate-800/70 border border-slate-700 rounded-lg px-3 py-2">Panel availability topic (<code>sc01/status</code>) — hidden from dashboard tiles.</div>' : ''}
+                        <div class="flex items-center gap-3">
                             <div class="bg-slate-800 border border-borderDark p-3 rounded-lg flex-shrink-0 text-primary shadow-inner">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                                    ${currentIcon.svg}
                                 </svg>
                             </div>
                             <div class="flex-1 min-w-0">
-                                <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Device Name</label>
-                                <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all shadow-inner" 
-                                    type="text" value="${escHtml(dev.name)}" onchange="updateDevice(${index}, 'name', this.value)" placeholder="e.g. Desk Lamp">
+                                <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Device Name</label>
+                                <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
+                                    type="text" maxlength="47" value="${escHtml(dev.name)}" onchange="updateDevice(${index}, 'name', this.value)" placeholder="e.g. Desk Lamp">
                             </div>
                         </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Room</label>
-                            <div class="relative">
-                                <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary cursor-pointer shadow-inner" 
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Room</label>
+                                <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
                                     onchange="onRoomChange(this, ${index})">
                                     ${getRoomOptions(dev.room || 'Living Room')}
                                 </select>
-                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
-                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
-                                </div>
                             </div>
-                        </div>
-                        
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                                State Topic
-                            </label>
-                            <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-2.5 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all placeholder-slate-600 shadow-inner" 
-                                type="text" value="${escHtml(dev.state_topic)}" onchange="updateDevice(${index}, 'state_topic', this.value)" placeholder="homebridge/.../stat">
-                        </div>
-                        
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
-                                Command Topic
-                            </label>
-                            <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-2.5 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all placeholder-slate-600 shadow-inner" 
-                                type="text" value="${escHtml(dev.cmnd_topic)}" onchange="updateDevice(${index}, 'cmnd_topic', this.value)" placeholder="homebridge/.../set">
-                        </div>
-                        
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
-                                Dimmer Topic
-                            </label>
-                            <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-2.5 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all placeholder-slate-600 shadow-inner" 
-                                type="text" value="${escHtml(dev.dimmer_topic || '')}" onchange="updateDevice(${index}, 'dimmer_topic', this.value)" placeholder="Optional: homebridge/.../dim">
-                        </div>
-                        
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
-                                Control Type
-                            </label>
-                            <div class="relative">
-                                <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-2.5 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary cursor-pointer shadow-inner"
-                                    onchange="updateDevice(${index}, 'dev_type', parseInt(this.value))">
-                                    ${DEV_TYPE_OPTIONS.map(o => `<option value="${o.value}" ${(dev.dev_type || 0) == o.value ? 'selected' : ''}>${o.text}</option>`).join('')}
-                                </select>
-                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
-                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
-                                </div>
-                            </div>
-                            <p class="mt-1.5 text-[11px] text-slate-500">Dimmer, Fan and AC send their level on the Dimmer Topic: 0-100, speed 0-3, or 18-30&deg;C.</p>
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 outline-none" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                                Device Icon
-                            </label>
-                            <div class="relative">
-                                <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-2.5 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary cursor-pointer shadow-inner" 
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Device Icon</label>
+                                <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
                                     onchange="updateDevice(${index}, 'icon_type', parseInt(this.value)); setTimeout(renderDevices, 0);">
                                     ${optionsHtml}
                                 </select>
-                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
-                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
-                                </div>
                             </div>
                         </div>
-                        
-                        <div class="pt-2">
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Control Type</label>
+                            <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                                onchange="updateDevice(${index}, 'dev_type', parseInt(this.value))">
+                                ${DEV_TYPE_OPTIONS.map(o => `<option value="${o.value}" ${(dev.dev_type || 0) == o.value ? 'selected' : ''}>${o.text}</option>`).join('')}
+                            </select>
+                            <p class="mt-1 text-[11px] text-slate-500">Dimmer (0-100), Fan (0-3), AC (18-30&deg;C) use Dimmer Topic.</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">State Topic</label>
+                            <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 placeholder-slate-600"
+                                type="text" maxlength="63" value="${escHtml(dev.state_topic)}" onchange="updateDevice(${index}, 'state_topic', this.value)" placeholder="homebridge/name/stat">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Command Topic</label>
+                            <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 placeholder-slate-600"
+                                type="text" maxlength="63" value="${escHtml(dev.cmnd_topic)}" onchange="updateDevice(${index}, 'cmnd_topic', this.value)" placeholder="homebridge/name/set">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Dimmer / Level Topic</label>
+                            <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 placeholder-slate-600"
+                                type="text" maxlength="63" value="${escHtml(dev.dimmer_topic || '')}" onchange="updateDevice(${index}, 'dimmer_topic', this.value)" placeholder="Optional: homebridge/name/dim">
+                        </div>
+
+                        <div class="pt-1">
                             <label class="flex items-center gap-3 cursor-pointer group">
                                 <div class="relative">
                                     <input type="checkbox" ${dev.is_favorite ? 'checked' : ''} onchange="updateDevice(${index}, 'is_favorite', this.checked)" class="sr-only peer">
-                                    <div class="h-5 w-9 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary shadow-inner"></div>
+                                    <div class="h-5 w-9 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary"></div>
                                 </div>
-                                <span class="text-sm font-medium text-slate-300 group-hover:text-primary transition-colors flex items-center gap-1.5">
+                                <span class="text-sm font-medium text-slate-300 flex items-center gap-1.5">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 ${dev.is_favorite ? 'text-amber-400 fill-amber-400' : 'text-slate-500'}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
                                     </svg>
@@ -1350,54 +1489,53 @@ const char index_html[] PROGMEM = R"rawliteral(
                                 </span>
                             </label>
                         </div>
-                            </div>
-                        </div>
                     </div>
+                </div>`;
+        }).join('');
+
+        const addCard = devices.length < MAX_DEVICES ? `
+            <button type="button" onclick="addDeviceCard()" class="border-2 border-dashed border-slate-600/60 rounded-2xl flex flex-col items-center justify-center text-slate-400 hover:text-primary hover:border-primary hover:bg-primary/5 cursor-pointer transition-all duration-200 min-h-[280px] group">
+                <div class="bg-slate-800 p-4 rounded-full mb-3 group-hover:bg-primary/10 transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-slate-400 group-hover:text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                    </svg>
                 </div>
-            `;
-        });
-        
-        // Add an "AddNewCard" placeholder if space exists
-        if (devices.length < MAX_DEVICES) {
-           list.innerHTML += `
-                <div onclick="addDeviceCard()" class="border-2 border-dashed border-slate-600/60 rounded-2xl flex flex-col items-center justify-center text-slate-500 hover:text-primary hover:border-primary hover:bg-primary/5 cursor-pointer transition-all duration-300 min-h-[350px] group shadow-sm hover:shadow-md hover:-translate-y-1">
-                    <div class="bg-slate-800 p-4 rounded-full mb-4 group-hover:bg-primary/10 transition-colors shadow-inner">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-slate-400 group-hover:text-primary transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-                        </svg>
-                    </div>
-                    <span class="font-semibold text-lg">Add New Device</span>
-                </div>
-            `;
-        }
+                <span class="font-semibold text-base">Add New Device</span>
+            </button>` : '';
+
+        list.innerHTML = cardsHtml + addCard;
+        filterDevices();
     }
 
     function updateDevice(index, field, value) {
         devices[index][field] = value;
+        markDirty();
     }
 
     function removeDevice(index) {
-        if(confirm("Are you sure you want to delete this device? It cannot be undone without saving.")) {
+        if (confirm('Delete "' + (devices[index].name || 'this device') + '"?')) {
             devices.splice(index, 1);
+            markDirty();
             renderDevices();
         }
     }
 
     function addDeviceCard() {
-        if(devices.length >= MAX_DEVICES) {
-            alert("Maximum system capacity (100 devices) reached.");
+        if (devices.length >= MAX_DEVICES) {
+            showToast('Maximum system capacity (100 devices) reached.', true);
             return;
         }
         devices.push({
-            name: "New Device",
-            room: "Living Room",
-            state_topic: "homebridge//stat",
-            cmnd_topic: "homebridge//set",
-            dimmer_topic: "",
+            name: 'New Device',
+            room: ROOMS.length ? ROOMS[0].name : 'Living Room',
+            state_topic: '',
+            cmnd_topic: '',
+            dimmer_topic: '',
             dev_type: 0,
-            icon_type: 2
+            icon_type: 2,
+            is_favorite: false
         });
-        // Scroll to bottom after state update
+        markDirty();
         renderDevices();
         window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
     }
@@ -1406,26 +1544,44 @@ const char index_html[] PROGMEM = R"rawliteral(
         const toast = document.getElementById("toast");
         const msg = document.getElementById("toast-msg");
         msg.innerText = message;
-        
+
         if (isError) {
-            toast.classList.replace('bg-emerald-500', 'bg-red-500');
-            toast.classList.replace('shadow-emerald-500/20', 'shadow-red-500/20');
+            toast.classList.remove('bg-emerald-500', 'shadow-emerald-500/20');
+            toast.classList.add('bg-red-500', 'shadow-red-500/20');
         } else {
-            toast.classList.replace('bg-red-500', 'bg-emerald-500');
-            toast.classList.replace('shadow-red-500/20', 'shadow-emerald-500/20');
+            toast.classList.remove('bg-red-500', 'shadow-red-500/20');
+            toast.classList.add('bg-emerald-500', 'shadow-emerald-500/20');
         }
 
         toast.classList.remove("translate-y-24", "opacity-0");
         toast.classList.add("translate-y-0", "opacity-100");
-        
-        setTimeout(() => {
+
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
             toast.classList.remove("translate-y-0", "opacity-100");
             toast.classList.add("translate-y-24", "opacity-0");
         }, 4000);
     }
 
+    async function restartPanel() {
+        if (!confirm('Restart the Smart Panel now?')) return;
+        try {
+            await fetch('/api/restart', { method: 'POST' });
+        } catch(e) {}
+        showToast('Panel restarting...');
+        let sec = 0;
+        const iv = setInterval(() => {
+            sec++;
+            if (sec >= 4) {
+                fetch('/api/health', { cache: 'no-store' }).then(r => {
+                    if (r.ok) { clearInterval(iv); clearDirty(); location.reload(); }
+                }).catch(() => {});
+            }
+            if (sec >= 60) { clearInterval(iv); showToast('Reconnect timeout. Please refresh manually.', true); }
+        }, 1000);
+    }
+
     function saveConfiguration() {
-        // Client-side validation
         const ssid = document.getElementById('wifi_ssid').value.trim();
         const mqttSrv = document.getElementById('mqtt_srv').value.trim();
         const webUser = document.getElementById('web_user').value.trim();
@@ -1441,6 +1597,8 @@ const char index_html[] PROGMEM = R"rawliteral(
             showToast('Web password must be at least 4 characters.', true); return;
         }
 
+        const needsRestart = (initialNetSnapshot !== '' && getNetSnapshot() !== initialNetSnapshot);
+
         const payload = {
             wifi_ssid: document.getElementById('wifi_ssid').value,
             wifi_pass: document.getElementById('wifi_pass').value,
@@ -1454,39 +1612,51 @@ const char index_html[] PROGMEM = R"rawliteral(
             panel_title: document.getElementById('panel_title').value,
             theme_dark: document.getElementById('theme_dark').value === 'true',
             large_tiles: document.getElementById('large_tiles').value === 'true',
+            home_layout: parseInt(document.getElementById('home_layout').value) || 0,
+            brightness: parseInt(document.getElementById('brightness').value) || 255,
+            haptic: document.getElementById('haptic_enabled').checked,
+            ss_style: parseInt(document.getElementById('ss_style').value) || 0,
+            ss_timeout: parseInt(document.getElementById('ss_timeout').value) || 0,
             time_24h: document.getElementById('time_24h').value === 'true',
             gmt_offset: parseInt(document.getElementById('gmt_offset').value),
             web_user: document.getElementById('web_user').value,
             web_pass: document.getElementById('web_pass').value,
-            devices: devices
+            devices: devices,
+            allow_empty_devices: true,
+            no_restart: !needsRestart
         };
 
         const btn = document.getElementById('saveBtn');
         const orgHtml = btn.innerHTML;
-        btn.innerHTML = `<svg class="animate-spin -ml-1 mr-2 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Saving & Rebooting...`;
+        const spin = '<svg class="animate-spin -ml-1 mr-1.5 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>';
+        btn.innerHTML = spin + (needsRestart ? ' Saving & Rebooting...' : ' Saving...');
         btn.classList.add('opacity-80', 'cursor-not-allowed', 'pointer-events-none');
 
         fetch('/api/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
-        }).then(res => {
+        }).then(async res => {
             if (res.ok) {
-                waitForPanel("Configuration saved! Rebooting panel...");
+                clearDirty();
+                if (needsRestart) {
+                    waitForPanel('Network/Auth saved! Rebooting panel...');
+                } else {
+                    btn.innerHTML = orgHtml;
+                    btn.classList.remove('opacity-80', 'cursor-not-allowed', 'pointer-events-none');
+                    showToast('Settings & devices saved! Applied live.');
+                    await loadRoomsAPI();
+                    renderScenes();
+                }
             } else if (res.status === 507) {
-                saveFailed("Error: Device Memory Full. Delete some devices.");
+                saveFailed('Error: Device Memory Full. Delete some devices.');
             } else {
-                saveFailed("Error saving configuration.");
+                const errTxt = await res.text().catch(() => '');
+                saveFailed('Save error: ' + (errTxt || res.status));
             }
         }).catch(() => {
-            // The panel answers, waits 300 ms, then reboots — and
-            // ESPAsyncWebServer writes the response from another task, so the
-            // socket is often cut before the browser has read it. A dropped
-            // POST is therefore indistinguishable from a successful one at this
-            // level, and calling it an error was wrong more often than right:
-            // the settings had usually been written before the reset. Wait and
-            // see whether the panel comes back instead of guessing.
-            waitForPanel("Panel stopped responding — it usually means it saved and rebooted. Checking...");
+            if (needsRestart) waitForPanel('Panel rebooting... waiting to reconnect...');
+            else saveFailed('Connection lost while saving.');
         });
 
         function saveFailed(msg) {
@@ -1495,31 +1665,29 @@ const char index_html[] PROGMEM = R"rawliteral(
             btn.classList.remove('opacity-80', 'cursor-not-allowed', 'pointer-events-none');
         }
 
-        // Polls until the panel serves /api/config again, then reloads so the
-        // form shows what was actually stored rather than what was typed.
         function waitForPanel(msg) {
             showToast(msg);
-            const spin = '<svg class="animate-spin -ml-1 mr-2 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>';
             let sec = 0;
             btn.innerHTML = spin + ' Rebooting...';
             const tick = setInterval(() => {
                 sec++;
                 btn.innerHTML = spin + ' Rebooting... ' + sec + 's';
                 if (sec >= 5) {
-                    fetch('/api/config', { cache: 'no-store' }).then(r => {
-                        if (r.ok) { clearInterval(tick); window.location.reload(); }
+                    fetch('/api/health', { cache: 'no-store' }).then(r => {
+                        if (r.ok) { clearInterval(tick); clearDirty(); window.location.reload(); }
                     }).catch(() => {});
                 }
                 if (sec >= 60) {
                     clearInterval(tick);
-                    saveFailed('Panel has not come back. Check its power and Wi-Fi, then refresh this page to see what was saved.');
+                    saveFailed('Panel has not come back yet. Check power/Wi-Fi and refresh.');
                 }
             }, 1000);
         }
     }
     function updateTimeoutDisplay(val) {
         const secs = parseInt(val);
-        document.getElementById('timeout-display').innerText = secs < 60 ? secs + ' sec' : (secs/60) + ' min';
+        document.getElementById('timeout-display').innerText =
+            secs <= 0 ? 'Never' : (secs < 60 ? secs + ' sec' : (secs / 60) + ' min');
     }
 
     async function loadWallpaperStatus() {
@@ -1569,12 +1737,17 @@ const char index_html[] PROGMEM = R"rawliteral(
             if (count <= 0) {
                 clearInterval(iv);
                 if (lbl) lbl.innerText = 'Reconnecting...';
-                // Poll until panel is back
+                // Poll /api/health with a 60s timeout
+                let tries = 0;
                 const poll = setInterval(() => {
-                    fetch('/api/wallpaper-status').then(() => {
-                        clearInterval(poll);
-                        location.reload();
+                    tries++;
+                    fetch('/api/health', { cache: 'no-store' }).then(r => {
+                        if (r.ok) { clearInterval(poll); clearDirty(); location.reload(); }
                     }).catch(() => {});
+                    if (tries >= 60) {
+                        clearInterval(poll);
+                        if (lbl) lbl.innerText = 'Reconnect timed out. Refresh manually.';
+                    }
                 }, 1000);
             }
         }, 1000);
@@ -1647,14 +1820,34 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
 
     async function saveScreensaverTimeout() {
-        const secs = parseInt(document.getElementById('ss_timeout').value);
-        const r = await fetch('/api/ss-timeout', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ss_timeout: secs})
-        });
-        if (r.ok) showToast('Screensaver timeout saved (' + (secs < 60 ? secs + 's' : (secs/60) + 'min') + '). Applied immediately!');
-        else showToast('Failed to save timeout.', true);
+        const secs = parseInt(document.getElementById('ss_timeout').value) || 0;
+        const style = parseInt(document.getElementById('ss_style').value) || 0;
+        try {
+            const r1 = await fetch('/api/ss-timeout', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ss_timeout: secs})
+            });
+            const r2 = await fetch('/api/save', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    wifi_ssid: document.getElementById('wifi_ssid').value,
+                    mqtt_srv: document.getElementById('mqtt_srv').value,
+                    ss_style: style,
+                    ss_timeout: secs,
+                    no_restart: true
+                })
+            });
+            if (r1.ok && r2.ok) {
+                const label = secs <= 0 ? 'Never' : (secs < 60 ? secs + 's' : (secs / 60) + 'min');
+                showToast('Screensaver saved (' + label + '). Applied immediately!');
+            } else {
+                showToast('Failed to save screensaver settings.', true);
+            }
+        } catch(e) {
+            showToast('Network error saving screensaver.', true);
+        }
     }
 
     function uploadFirmware() {
@@ -1707,33 +1900,42 @@ const char index_html[] PROGMEM = R"rawliteral(
         };
 
         xhr.onload = () => {
-            if (xhr.status === 200) {
+            if (xhr.status === 200 && xhr.responseText.trim() === 'OK') {
                 lbl.innerText = 'Update Successful! Rebooting...';
                 pct.innerText = '100%';
                 bar.classList.replace('from-indigo-500', 'from-emerald-500');
                 bar.classList.replace('to-purple-500', 'to-emerald-400');
-                
+
                 showToast("Firmware flashed successfully! Panel is restarting...");
-                
-                // Set interval to poll until device is back online
+
                 setTimeout(() => {
                     lbl.innerText = 'Waiting for device to reconnect...';
+                    let tries = 0;
                     const poll = setInterval(() => {
-                        fetch('/api/wallpaper-status').then(() => {
-                            clearInterval(poll);
-                            lbl.innerText = 'Device Online! Reloading...';
-                            setTimeout(() => location.reload(), 1000);
+                        tries++;
+                        fetch('/api/health', { cache: 'no-store' }).then(r => {
+                            if (r.ok) {
+                                clearInterval(poll);
+                                lbl.innerText = 'Device Online! Reloading...';
+                                clearDirty();
+                                setTimeout(() => location.reload(), 800);
+                            }
                         }).catch(() => {});
+                        if (tries >= 35) {
+                            clearInterval(poll);
+                            lbl.innerText = 'Device took too long to respond. Refresh manually.';
+                            fileInput.disabled = false;
+                            document.querySelectorAll('button').forEach(b => b.classList.remove('pointer-events-none', 'opacity-50'));
+                        }
                     }, 2000);
-                }, 5000); // Wait 5s before starting polling
+                }, 5000);
 
             } else {
-                lbl.innerText = 'Update Failed: ' + xhr.responseText;
+                lbl.innerText = 'Update Failed: ' + (xhr.responseText || ('HTTP ' + xhr.status));
                 bar.classList.replace('from-indigo-500', 'from-red-500');
                 bar.classList.replace('to-purple-500', 'to-red-600');
                 showToast('Firmware update failed.', true);
-                
-                // Re-enable UI
+
                 fileInput.disabled = false;
                 document.querySelectorAll('button').forEach(b => b.classList.remove('pointer-events-none', 'opacity-50'));
             }
@@ -1809,7 +2011,16 @@ const char index_html[] PROGMEM = R"rawliteral(
             const pct = ((d.fs_used / d.fs_total) * 100).toFixed(1);
             document.getElementById('si-fs').textContent = (d.fs_used / 1024).toFixed(0) + ' / ' + (d.fs_total / 1024).toFixed(0) + ' KB (' + pct + '%)';
 
-            document.getElementById('si-ip').textContent = location.hostname;
+            document.getElementById('si-ip').textContent = d.ip || location.hostname;
+            const siMqtt = document.getElementById('si-mqtt');
+            if (siMqtt) {
+                siMqtt.textContent = d.mqtt_connected ? 'Connected' : 'Disconnected';
+                siMqtt.className = 'text-lg font-semibold ' + (d.mqtt_connected ? 'text-emerald-400' : 'text-red-400');
+            }
+            const siFw = document.getElementById('si-fw');
+            if (siFw) siFw.textContent = d.fw_version ? ('v' + d.fw_version) : '--';
+            const siTemp = document.getElementById('si-temp');
+            if (siTemp) siTemp.textContent = d.chip_temp !== undefined ? (Number(d.chip_temp).toFixed(1) + ' °C') : '--';
         } catch (e) {
             console.error('sysinfo error', e);
         }
@@ -1818,22 +2029,29 @@ const char index_html[] PROGMEM = R"rawliteral(
     // BACKUP & RESTORE
     async function downloadBackup() {
         try {
-            const [cfgR, scnR, schR] = await Promise.all([
+            const [cfgR, rmR, scnR, schR, stkR] = await Promise.all([
                 fetch('/api/config'),
+                fetch('/api/rooms'),
                 fetch('/api/scenes'),
-                fetch('/api/schedules')
+                fetch('/api/schedules'),
+                fetch('/api/stock-config')
             ]);
+            if (!cfgR.ok || !scnR.ok || !schR.ok) throw new Error('Failed to fetch panel data');
             const config = await cfgR.json();
+            const rooms_data = rmR.ok ? await rmR.json() : { rooms: [] };
             const scenes_data = await scnR.json();
             const schedules_data = await schR.json();
+            const stock_data = stkR.ok ? await stkR.json() : null;
 
             const backup = {
                 _type: 'sc01_backup',
-                _version: 1,
+                _version: 2,
                 _date: new Date().toISOString(),
                 config: config,
-                scenes: scenes_data,
-                schedules: schedules_data
+                rooms: rooms_data.rooms || [],
+                scenes: scenes_data.scenes || [],
+                schedules: schedules_data.schedules || [],
+                stock: stock_data
             };
 
             const blob = new Blob([JSON.stringify(backup, null, 2)], {type: 'application/json'});
@@ -1843,7 +2061,7 @@ const char index_html[] PROGMEM = R"rawliteral(
             a.download = 'sc01_backup_' + new Date().toISOString().slice(0,10) + '.json';
             a.click();
             URL.revokeObjectURL(url);
-            showToast('Backup downloaded successfully.');
+            showToast('Full backup downloaded (config, rooms, scenes, schedules, stock).');
         } catch (e) {
             showToast('Backup failed: ' + e.message, true);
         }
@@ -1852,7 +2070,7 @@ const char index_html[] PROGMEM = R"rawliteral(
     async function restoreBackup(input) {
         const file = input.files[0];
         if (!file) return;
-        if (!confirm('This will overwrite ALL current settings, devices, scenes, and schedules. Continue?')) {
+        if (!confirm('This will overwrite ALL current settings, devices, rooms, scenes, and schedules. Continue?')) {
             input.value = '';
             return;
         }
@@ -1865,40 +2083,74 @@ const char index_html[] PROGMEM = R"rawliteral(
                 return;
             }
 
-            // Restore config (settings + devices)
+            // 1. Restore config + devices WITHOUT restarting yet
             if (backup.config) {
-                const cfg = backup.config;
-                // Remove masked passwords to avoid overwriting with ********
-                if (cfg.wifi_pass === '********') delete cfg.wifi_pass;
-                if (cfg.mqtt_pwd === '********') delete cfg.mqtt_pwd;
-                if (cfg.web_pass === '********') delete cfg.web_pass;
-                await fetch('/api/save', {
+                const cfg = Object.assign({}, backup.config);
+                cfg.no_restart = true;
+                cfg.allow_empty_devices = true;
+                const r = await fetch('/api/save', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify(cfg)
                 });
+                if (!r.ok) throw new Error('Config restore failed (' + r.status + ')');
             }
 
-            // Restore scenes
-            if (backup.scenes) {
-                await fetch('/api/scenes', {
+            // 2. Restore rooms
+            const roomsArr = Array.isArray(backup.rooms) ? backup.rooms : (backup.rooms && backup.rooms.rooms ? backup.rooms.rooms : null);
+            if (roomsArr && roomsArr.length) {
+                const r = await fetch('/api/rooms', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({scenes: backup.scenes})
+                    body: JSON.stringify({ rooms: roomsArr })
+                });
+                if (!r.ok) throw new Error('Rooms restore failed (' + r.status + ')');
+            }
+
+            // 3. Restore scenes (supports both v1 wrapped and v2 array formats)
+            const scenesArr = Array.isArray(backup.scenes) ? backup.scenes : (backup.scenes && backup.scenes.scenes ? backup.scenes.scenes : null);
+            if (scenesArr) {
+                const r = await fetch('/api/scenes', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ scenes: scenesArr })
+                });
+                if (!r.ok) throw new Error('Scenes restore failed (' + r.status + ')');
+            }
+
+            // 4. Restore schedules
+            const schedsArr = Array.isArray(backup.schedules) ? backup.schedules : (backup.schedules && backup.schedules.schedules ? backup.schedules.schedules : null);
+            if (schedsArr) {
+                const r = await fetch('/api/schedules', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ schedules: schedsArr })
+                });
+                if (!r.ok) throw new Error('Schedules restore failed (' + r.status + ')');
+            }
+
+            // 5. Restore stock config
+            if (backup.stock) {
+                await fetch('/api/stock-config', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(backup.stock)
                 });
             }
 
-            // Restore schedules
-            if (backup.schedules) {
-                await fetch('/api/schedules', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({schedules: backup.schedules})
-                });
-            }
-
-            showToast('Backup restored successfully! Reloading...');
-            setTimeout(() => location.reload(), 2000);
+            clearDirty();
+            showToast('Backup restored! Restarting panel...');
+            fetch('/api/restart', { method: 'POST' }).catch(() => {});
+            let tries = 0;
+            const iv = setInterval(() => {
+                tries++;
+                if (tries >= 5) {
+                    fetch('/api/health', { cache: 'no-store' }).then(r => {
+                        if (r.ok) { clearInterval(iv); location.reload(); }
+                    }).catch(() => {});
+                }
+                if (tries >= 60) { clearInterval(iv); location.reload(); }
+            }, 1000);
         } catch (e) {
             showToast('Restore failed: ' + e.message, true);
         }
@@ -1913,13 +2165,87 @@ const char index_html[] PROGMEM = R"rawliteral(
     let scenes = [];
 
     const SCENE_ICONS = [
-        { value: 0, name: 'Morning', emoji: '[M]', color: '#FBBF24' },
-        { value: 1, name: 'Night',   emoji: '[N]', color: '#6366F1' },
-        { value: 2, name: 'Leave',   emoji: '[L]', color: '#22C55E' },
-        { value: 3, name: 'Movie',   emoji: '[V]', color: '#EF4444' },
-        { value: 4, name: 'Party',   emoji: '[P]', color: '#EC4899' },
-        { value: 5, name: 'Custom',  emoji: '[C]', color: '#F59E0B' }
+        { value: 0, name: 'Morning', emoji: '☀️', color: '#FBBF24' },
+        { value: 1, name: 'Night',   emoji: '🌙', color: '#6366F1' },
+        { value: 2, name: 'Leave',   emoji: '🚪', color: '#22C55E' },
+        { value: 3, name: 'Movie',   emoji: '🎬', color: '#EF4444' },
+        { value: 4, name: 'Party',   emoji: '🎉', color: '#EC4899' },
+        { value: 5, name: 'Custom',  emoji: '⚡', color: '#F59E0B' }
     ];
+
+    async function runSceneAPI(si, btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const r = await fetch('/api/scene/run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ index: si })
+            });
+            if (r.ok) showToast('Scene "' + (scenes[si].name || 'Scene') + '" executed!');
+            else showToast('Save scenes first before running.', true);
+        } catch (e) {
+            showToast('Network error running scene.', true);
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    function applyDevicePresetToAction(si, ai, devIdx, preset) {
+        const dev = devices[devIdx];
+        if (!dev) return;
+        const act = scenes[si].actions[ai];
+        const useLevel = preset.startsWith('LVL:');
+        if (useLevel) {
+            const val = preset.slice(4);
+            let topic = (dev.dimmer_topic || '').trim();
+            if (!topic && dev.cmnd_topic) {
+                topic = dev.cmnd_topic.replace('/POWER', '/Dimmer').replace('/power', '/dimmer');
+            }
+            act.topic = topic || dev.cmnd_topic || '';
+            act.payload = val;
+        } else {
+            act.topic = (dev.cmnd_topic || dev.state_topic || '').trim();
+            act.payload = preset;
+        }
+        renderScenes();
+    }
+
+    function getDeviceActionPresets(dev) {
+        const t = dev ? (dev.dev_type || 0) : 0;
+        if (t === 1) return [
+            { label: 'Turn ON', val: 'ON' },
+            { label: 'Turn OFF', val: 'OFF' },
+            { label: 'Brightness 25%', val: 'LVL:25' },
+            { label: 'Brightness 50%', val: 'LVL:50' },
+            { label: 'Brightness 75%', val: 'LVL:75' },
+            { label: 'Brightness 100%', val: 'LVL:100' }
+        ];
+        if (t === 2) return [
+            { label: 'Fan OFF (0)', val: 'LVL:0' },
+            { label: 'Speed 1', val: 'LVL:1' },
+            { label: 'Speed 2', val: 'LVL:2' },
+            { label: 'Speed 3', val: 'LVL:3' }
+        ];
+        if (t === 3) return [
+            { label: 'AC ON', val: 'ON' },
+            { label: 'AC OFF', val: 'OFF' },
+            { label: 'Set 22°C', val: 'LVL:22' },
+            { label: 'Set 24°C', val: 'LVL:24' },
+            { label: 'Set 26°C', val: 'LVL:26' }
+        ];
+        return [
+            { label: 'Turn ON', val: 'ON' },
+            { label: 'Turn OFF', val: 'OFF' }
+        ];
+    }
+
+    function findMatchingDeviceIndex(topic) {
+        if (!topic) return -1;
+        return devices.findIndex(d =>
+            (d.cmnd_topic && d.cmnd_topic === topic) ||
+            (d.dimmer_topic && d.dimmer_topic === topic)
+        );
+    }
 
     async function loadScenes() {
         try {
@@ -1935,7 +2261,6 @@ const char index_html[] PROGMEM = R"rawliteral(
 
     function renderScenes() {
         const list = document.getElementById('scenes-list');
-        list.innerHTML = '';
         document.getElementById('scene-count').innerText = scenes.length + ' / ' + MAX_SCENES;
 
         if (scenes.length === 0) {
@@ -1943,80 +2268,107 @@ const char index_html[] PROGMEM = R"rawliteral(
             return;
         }
 
-        scenes.forEach((sc, si) => {
+        list.innerHTML = scenes.map((sc, si) => {
             const icon = SCENE_ICONS.find(i => i.value === sc.icon) || SCENE_ICONS[5];
             const iconOpts = SCENE_ICONS.map(i => '<option value="' + i.value + '"' + (sc.icon === i.value ? ' selected' : '') + '>' + i.emoji + ' ' + i.name + '</option>').join('');
-
-            let actionsHtml = '';
             const acts = sc.actions || [];
-            for (let ai = 0; ai < acts.length; ai++) {
-                actionsHtml += renderActionRow(si, ai, acts[ai]);
-            }
+            const actionsHtml = acts.map((act, ai) => renderActionRow(si, ai, act)).join('');
 
-            list.innerHTML += '' +
-                '<div class="bg-cardDark rounded-2xl shadow-lg border border-borderDark overflow-hidden flex flex-col group relative transition-all duration-500 hover:shadow-2xl hover:border-slate-500 ring-1 ring-white/5" style="border-left: 3px solid ' + icon.color + '">' +
-                '  <div class="px-5 py-3.5 border-b border-borderDark bg-slate-800/40 flex justify-between items-center">' +
-                '    <div class="font-semibold text-slate-200 flex items-center gap-2">' +
-                '      <span class="text-xl">' + icon.emoji + '</span>' +
-                '      <span class="truncate max-w-[200px]" title="' + (sc.name || '') + '">' + (sc.name || 'Unnamed Scene') + '</span>' +
-                '      <span class="text-[10px] text-slate-500 font-normal">' + acts.length + ' action' + (acts.length !== 1 ? 's' : '') + '</span>' +
+            return '' +
+                '<div class="bg-cardDark rounded-2xl shadow-lg border border-borderDark overflow-hidden flex flex-col group relative transition-colors duration-200 hover:border-slate-500 ring-1 ring-white/5" style="border-left: 3px solid ' + icon.color + '">' +
+                '  <div class="px-5 py-3.5 border-b border-borderDark bg-slate-800/40 flex justify-between items-center gap-2">' +
+                '    <div class="font-semibold text-slate-200 flex items-center gap-2 min-w-0">' +
+                '      <span class="text-xl flex-shrink-0">' + icon.emoji + '</span>' +
+                '      <span class="truncate" title="' + escHtml(sc.name || '') + '">' + escHtml(sc.name || 'Unnamed Scene') + '</span>' +
+                '      <span class="text-[10px] text-slate-500 font-normal flex-shrink-0">' + acts.length + ' action' + (acts.length !== 1 ? 's' : '') + '</span>' +
                 '    </div>' +
-                '    <button onclick="removeScene(' + si + ')" class="text-slate-500 hover:text-red-400 p-1.5 rounded-lg hover:bg-red-400/10 transition-colors flex items-center gap-1 text-sm" title="Delete Scene">' +
-                '      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg> Delete' +
-                '    </button>' +
+                '    <div class="flex items-center gap-1.5 flex-shrink-0">' +
+                '      <button type="button" onclick="runSceneAPI(' + si + ', this)" class="text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1" title="Run Scene Now">&#9654; Run</button>' +
+                '      <button type="button" onclick="removeScene(' + si + ')" class="text-slate-400 hover:text-red-400 p-1.5 rounded-lg hover:bg-red-400/10 transition-colors flex items-center gap-1 text-sm" title="Delete Scene" aria-label="Delete Scene">' +
+                '        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg>' +
+                '      </button>' +
+                '    </div>' +
                 '  </div>' +
                 '  <div class="p-5 space-y-4">' +
-                '    <div class="grid grid-cols-2 gap-3">' +
+                '    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
                 '      <div>' +
-                '        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Scene Name</label>' +
-                '        <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-2.5 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all shadow-inner" type="text" value="' + (sc.name || '') + '" onchange="scenes[' + si + '].name=this.value; renderScenes()">' +
+                '        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Scene Name</label>' +
+                '        <input class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary/40" type="text" maxlength="23" value="' + escHtml(sc.name || '') + '" onchange="scenes[' + si + '].name=this.value; renderScenes()">' +
                 '      </div>' +
                 '      <div>' +
-                '        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Icon / Type</label>' +
-                '        <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-4 py-2.5 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer shadow-inner" onchange="scenes[' + si + '].icon=parseInt(this.value); scenes[' + si + '].color=SCENE_ICONS.find(i=>i.value===scenes[' + si + '].icon).color; renderScenes()">' + iconOpts + '</select>' +
+                '        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Icon / Type</label>' +
+                '        <select class="w-full bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-sm text-slate-200 appearance-none focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer" onchange="scenes[' + si + '].icon=parseInt(this.value); scenes[' + si + '].color=SCENE_ICONS.find(i=>i.value===scenes[' + si + '].icon).color; renderScenes()">' + iconOpts + '</select>' +
                 '      </div>' +
                 '    </div>' +
                 '    <div>' +
-                '      <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">' +
+                '      <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">' +
                 '        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>' +
-                '        MQTT Actions' +
+                '        Actions (Pick Device or Custom MQTT)' +
                 '      </label>' +
-                '      <div class="space-y-2" id="scene-actions-' + si + '">' + actionsHtml + '</div>' +
-                '      ' + (acts.length < MAX_ACTIONS ? '<button onclick="addAction(' + si + ')" class="mt-2 text-xs text-slate-400 hover:text-primary border border-slate-700 hover:border-primary/50 rounded-lg px-3 py-1.5 transition-all flex items-center gap-1">+ Add Action</button>' : '') +
+                '      <div class="space-y-2.5" id="scene-actions-' + si + '">' + actionsHtml + '</div>' +
+                '      ' + (acts.length < MAX_ACTIONS ? '<button type="button" onclick="addAction(' + si + ')" class="mt-3 text-xs text-slate-300 hover:text-primary border border-slate-700 hover:border-primary/50 rounded-lg px-3 py-1.5 transition-all flex items-center gap-1">+ Add Action</button>' : '') +
                 '    </div>' +
                 '  </div>' +
                 '</div>';
-        });
+        }).join('');
     }
 
     function renderActionRow(si, ai, act) {
+        const matchedIdx = findMatchingDeviceIndex(act.topic);
+        const devOpts = '<option value="-1">-- Custom MQTT Topic --</option>' +
+            devices.map((d, di) => {
+                if ((d.state_topic || '').trim() === 'sc01/status') return '';
+                const label = (d.room ? '[' + d.room + '] ' : '') + (d.name || 'Device');
+                return '<option value="' + di + '"' + (di === matchedIdx ? ' selected' : '') + '>' + escHtml(label) + '</option>';
+            }).join('');
+
+        const presets = matchedIdx >= 0 ? getDeviceActionPresets(devices[matchedIdx]) : [];
+        const presetBtns = presets.map(p => {
+            const valCmp = p.val.startsWith('LVL:') ? p.val.slice(4) : p.val;
+            const active = (act.payload || '').toUpperCase() === valCmp.toUpperCase();
+            return '<button type="button" onclick="applyDevicePresetToAction(' + si + ',' + ai + ',' + matchedIdx + ',\'' + p.val + '\')" class="text-[11px] px-2 py-0.5 rounded border transition-colors ' +
+                (active ? 'bg-primary/25 text-blue-300 border-primary/50' : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white') + '">' + p.label + '</button>';
+        }).join('');
+
         return '' +
-            '<div class="flex gap-2 items-center">' +
-            '  <input class="flex-[3] bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-inner" type="text" value="' + (act.topic || '') + '" placeholder="cmnd/device/POWER" onchange="scenes[' + si + '].actions[' + ai + '].topic=this.value">' +
-            '  <input class="flex-[1.5] bg-slate-900/40 border border-slate-700/80 rounded-lg px-3 py-2 text-[13px] text-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-inner" type="text" value="' + (act.payload || '') + '" placeholder="ON" onchange="scenes[' + si + '].actions[' + ai + '].payload=this.value">' +
-            '  <button onclick="removeAction(' + si + ',' + ai + ')" class="text-slate-600 hover:text-red-400 p-1 rounded transition-colors flex-shrink-0" title="Remove action">' +
-            '    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>' +
-            '  </button>' +
+            '<div class="bg-slate-900/50 border border-slate-700/60 rounded-lg p-2.5 space-y-2">' +
+            '  <div class="flex gap-2 items-center">' +
+            '    <select class="flex-1 min-w-0 bg-slate-800/80 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 appearance-none cursor-pointer" onchange="const di=parseInt(this.value); if(di>=0){applyDevicePresetToAction(' + si + ',' + ai + ',di,\'ON\');}">' + devOpts + '</select>' +
+            '    <button type="button" onclick="removeAction(' + si + ',' + ai + ')" class="text-slate-500 hover:text-red-400 p-1 rounded transition-colors flex-shrink-0" title="Remove action" aria-label="Remove action">' +
+            '      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>' +
+            '    </button>' +
+            '  </div>' +
+            (presetBtns ? '  <div class="flex flex-wrap gap-1.5">' + presetBtns + '</div>' : '') +
+            '  <div class="flex flex-col sm:flex-row gap-2">' +
+            '    <input class="flex-[3] min-w-0 bg-slate-950/60 border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-xs text-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-primary/50" type="text" maxlength="63" value="' + escHtml(act.topic || '') + '" placeholder="cmnd/device/POWER" onchange="scenes[' + si + '].actions[' + ai + '].topic=this.value">' +
+            '    <input class="flex-[1.2] min-w-0 bg-slate-950/60 border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-xs text-slate-300 font-mono focus:outline-none focus:ring-1 focus:ring-primary/50" type="text" maxlength="31" value="' + escHtml(act.payload || '') + '" placeholder="ON" onchange="scenes[' + si + '].actions[' + ai + '].payload=this.value">' +
+            '  </div>' +
             '</div>';
     }
 
     function addSceneCard() {
         if (scenes.length >= MAX_SCENES) { showToast('Maximum ' + MAX_SCENES + ' scenes reached.', true); return; }
-        scenes.push({ name: 'New Scene', icon: 5, color: 0xF59E0B, actions: [{ topic: '', payload: '' }] });
+        scenes.push({ name: 'New Scene', icon: 5, color: 0xF59E0B, actions: [{ topic: '', payload: 'ON' }] });
         renderScenes();
         document.getElementById('scenes-list').lastElementChild.scrollIntoView({ behavior: 'smooth' });
     }
 
     function removeScene(si) {
-        if (!confirm('Delete this scene?')) return;
+        if (!confirm('Delete scene "' + (scenes[si].name || 'Unnamed') + '"?')) return;
         scenes.splice(si, 1);
+        // Keep schedule scene references in sync
+        scheds = scheds.filter(s => s.scene !== si).map(s => {
+            if (s.scene > si) s.scene--;
+            return s;
+        });
         renderScenes();
+        renderSchedules();
     }
 
     function addAction(si) {
         if (!scenes[si].actions) scenes[si].actions = [];
         if (scenes[si].actions.length >= MAX_ACTIONS) return;
-        scenes[si].actions.push({ topic: '', payload: '' });
+        scenes[si].actions.push({ topic: '', payload: 'ON' });
         renderScenes();
     }
 
@@ -2026,9 +2378,8 @@ const char index_html[] PROGMEM = R"rawliteral(
     }
 
     async function saveScenesAPI() {
-        // Clean up: remove actions with empty topics
         const cleaned = scenes.map(sc => ({
-            name: sc.name || 'Scene',
+            name: (sc.name || 'Scene').trim(),
             icon: sc.icon || 0,
             color: typeof sc.color === 'string' ? parseInt(sc.color.replace('#',''), 16) : (sc.color || 0xF59E0B),
             actions: (sc.actions || []).filter(a => a.topic && a.topic.trim() !== '')
@@ -2041,8 +2392,9 @@ const char index_html[] PROGMEM = R"rawliteral(
                 body: JSON.stringify({ scenes: cleaned })
             });
             if (r.ok) {
-                showToast('Scenes saved! They will appear on the panel Scenes tab after reboot.');
-                loadScenes();
+                showToast('Scenes saved! Updated live on panel.');
+                await loadScenes();
+                renderSchedules();
             } else {
                 showToast('Failed to save scenes: ' + await r.text(), true);
             }
@@ -2079,9 +2431,9 @@ const char index_html[] PROGMEM = R"rawliteral(
             const mm = String(sc.minute).padStart(2,'0');
             const dayBtns = DAY_LABELS.map((d,di) => {
                 const active = sc.days & (1 << di);
-                return '<button type="button" onclick="toggleSchedDay('+i+','+di+')" class="w-9 h-9 rounded-lg text-xs font-bold transition-all '+(active ? 'bg-teal-500 text-white shadow-lg shadow-teal-500/30' : 'bg-slate-800 text-slate-500 hover:bg-slate-700')+'">'+d+'</button>';
+                return '<button type="button" aria-pressed="'+(active?'true':'false')+'" onclick="toggleSchedDay('+i+','+di+')" class="w-9 h-9 rounded-lg text-xs font-bold transition-all '+(active ? 'bg-teal-500 text-white shadow-lg shadow-teal-500/30' : 'bg-slate-800 text-slate-400 hover:bg-slate-700')+'">'+d+'</button>';
             }).join('');
-            const sceneOpts = scenes.map((s,si) => '<option value="'+si+'"'+(si===sc.scene?' selected':'')+'>'+SCENE_ICONS[s.icon||0].name+' '+s.name+'</option>').join('');
+            const sceneOpts = scenes.map((s,si) => '<option value="'+si+'"'+(si===sc.scene?' selected':'')+'>'+escHtml((SCENE_ICONS[s.icon||0]?.name || 'Scene')+' - '+(s.name || 'Unnamed'))+'</option>').join('');
             return '<div class="bg-slate-900/60 border border-slate-700/50 rounded-2xl p-4 relative group">'
                 +'<div class="flex items-center justify-between mb-3">'
                 +'<div class="flex items-center gap-3">'
@@ -2091,18 +2443,18 @@ const char index_html[] PROGMEM = R"rawliteral(
                 +'</label>'
                 +'<span class="text-2xl font-mono text-slate-100">'+hh+':'+mm+'</span>'
                 +'</div>'
-                +'<button onclick="removeSchedule('+i+')" class="text-slate-500 hover:text-red-400 transition-colors p-1 rounded-lg hover:bg-red-500/10">'
+                +'<button type="button" onclick="removeSchedule('+i+')" aria-label="Delete Schedule" class="text-slate-400 hover:text-red-400 transition-colors p-1 rounded-lg hover:bg-red-500/10">'
                 +'<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></svg>'
                 +'</button>'
                 +'</div>'
                 +'<div class="mb-3"><select onchange="scheds['+i+'].scene=parseInt(this.value);renderSchedules()" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200">'+sceneOpts+'</select></div>'
-                +'<div class="flex items-center gap-2 mb-3">'
-                +'<input type="time" value="'+hh+':'+mm+'" onchange="updateSchedTime('+i+',this.value)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 flex-1">'
-                +'<button onclick="setSchedDays('+i+',127)" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-400 px-2 py-1 rounded-lg border border-slate-600">All</button>'
-                +'<button onclick="setSchedDays('+i+',62)" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-400 px-2 py-1 rounded-lg border border-slate-600">Weekdays</button>'
-                +'<button onclick="setSchedDays('+i+',65)" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-400 px-2 py-1 rounded-lg border border-slate-600">Weekend</button>'
+                +'<div class="flex flex-wrap items-center gap-2 mb-3">'
+                +'<input type="time" value="'+hh+':'+mm+'" onchange="updateSchedTime('+i+',this.value)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 flex-1 min-w-[110px]">'
+                +'<button type="button" onclick="setSchedDays('+i+',127)" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded-lg border border-slate-600">All</button>'
+                +'<button type="button" onclick="setSchedDays('+i+',62)" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded-lg border border-slate-600">Weekdays</button>'
+                +'<button type="button" onclick="setSchedDays('+i+',65)" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded-lg border border-slate-600">Weekend</button>'
                 +'</div>'
-                +'<div class="flex gap-1.5 justify-center">'+dayBtns+'</div>'
+                +'<div class="flex flex-wrap gap-1.5 justify-center">'+dayBtns+'</div>'
                 +'</div>';
         }).join('');
     }
@@ -2114,7 +2466,11 @@ const char index_html[] PROGMEM = R"rawliteral(
         renderSchedules();
     }
 
-    function removeSchedule(i) { scheds.splice(i, 1); renderSchedules(); }
+    function removeSchedule(i) {
+        if (!confirm('Delete this schedule?')) return;
+        scheds.splice(i, 1);
+        renderSchedules();
+    }
 
     function toggleSchedEnabled(i) { scheds[i].enabled = !scheds[i].enabled; renderSchedules(); }
 
@@ -2150,8 +2506,9 @@ const char index_html[] PROGMEM = R"rawliteral(
     // i18n: Web Portal Translation
     (function(){
       const WEB_I18N = {
-        'Hero Home Panel': 'web_title',
-        'Save & Restart': 'web_save_restart',
+        'Smart Control Panel': 'web_title',
+        'Save Changes': 'save',
+        'Restart': 'restart',
         'Network Setup': 'web_network',
         'Device Management': 'web_device_mgmt',
         'Scenes': 'web_scenes_tab',
@@ -2164,9 +2521,13 @@ const char index_html[] PROGMEM = R"rawliteral(
         'Weather City': 'web_weather_city',
         'Panel Title': 'web_panel_title',
         'Timezone': 'web_timezone',
+        'Home Layout': 'home_layout',
+        'Tile Size': 'tile_size',
+        'Touch Haptic Feedback': 'haptic',
         'Web Portal Authentication': 'web_auth',
         'Wallpaper & Screensaver': 'web_wallpaper',
-        'Screensaver Timer': 'web_ss_timer',
+        'Screensaver Settings': 'screensaver',
+        'Screensaver Style': 'screensaver',
         'Hardware Devices': 'web_devices',
         'Add Device': 'web_add_device',
         'Scene Automation': 'web_scenes_tab',
@@ -2175,7 +2536,6 @@ const char index_html[] PROGMEM = R"rawliteral(
         'Schedule Automation': 'web_schedules_tab',
         'System & Firmware Updates': 'web_system',
         'IP Address': 'web_ip_address',
-        'Backup & Restore': 'web_export_help',
         'Stock Ticker': 'web_stock_ticker',
         'Stock': 'web_stock_ticker',
         'Stock Ticker (Screensaver)': 'web_stock_ticker_title',

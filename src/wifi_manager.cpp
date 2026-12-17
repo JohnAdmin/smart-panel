@@ -482,7 +482,10 @@ void network_loop() {
         Serial.println("mDNS responder started: http://smartpanel.local");
         MDNS.addService("http", "tcp", 80);
       }
-      ui_update_header();
+      if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(50)) == pdTRUE) {
+        ui_update_header();
+        xSemaphoreGive(lvgl_mux);
+      }
       return;
     }
 
@@ -535,7 +538,10 @@ void network_loop() {
       // Time spent with the link down is not MQTT's fault — restart its clock
       // so the reassociation check below only measures a healthy link.
       lastMqttOkMs = millis();
-      ui_update_header();
+      if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(50)) == pdTRUE) {
+        ui_update_header();
+        xSemaphoreGive(lvgl_mux);
+      }
       fetchWeather();
       lastWeatherUpdate = millis();
       if (stockEnabled) {
@@ -589,7 +595,10 @@ void network_loop() {
     if (isWifiConnected) {
       isWifiConnected = false;
       isMqttConnected = false;
-      ui_update_header();
+      if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(50)) == pdTRUE) {
+        ui_update_header();
+        xSemaphoreGive(lvgl_mux);
+      }
     }
 
     if (millis() - lastWifiRetry > WIFI_RECONNECT_INTERVAL_MS) {

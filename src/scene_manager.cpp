@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "schedule.h"
 #include "config_json.h"
 #include "fs_json.h"
 #include "globals.h"
@@ -92,9 +93,28 @@ void deleteScene(int index) {
   }
   sceneCount--;
   saveScenes();
+
+  // Keep schedule scene_index references consistent after shifting scenes[].
+  bool schedChanged = false;
+  for (int s = 0; s < scheduleCount; ) {
+    if (schedules[s].scene_index == index) {
+      for (int k = s; k < scheduleCount - 1; k++)
+        schedules[k] = schedules[k + 1];
+      scheduleCount--;
+      schedChanged = true;
+    } else {
+      if (schedules[s].scene_index > index) {
+        schedules[s].scene_index--;
+        schedChanged = true;
+      }
+      s++;
+    }
+  }
+  if (schedChanged)
+    saveSchedules();
 }
 
-void executeScene(int index) {
+void executeScene(int index, bool showToast) {
   if (index < 0 || index >= sceneCount)
     return;
 
@@ -110,8 +130,13 @@ void executeScene(int index) {
     }
   }
 
-  // Show toast — called from LVGL event context so don't take lvgl_mux
-  static char toast_buf[48];
-  snprintf(toast_buf, sizeof(toast_buf), LV_SYMBOL_PLAY " %s", scenes[index].name);
-  ui_show_toast(toast_buf);
+  if (showToast) {
+    // Show toast — called from LVGL event context so don't take lvgl_mux
+    static char toast_buf[48];
+    snprintf(toast_buf, sizeof(toast_buf), LV_SYMBOL_PLAY " %s", scenes[index].name);
+    ui_show_toast(toast_buf);
+  } else {
+    snprintf(uiToastMsg, sizeof(uiToastMsg), LV_SYMBOL_PLAY " %s", scenes[index].name);
+    uiToastPending = true;
+  }
 }

@@ -78,18 +78,24 @@ void fetchStocks() {
   esp_task_wdt_delete(NULL);
 
   // Build comma-separated symbol list; URL-encode '/' for metals (XAU/USD)
-  String symbols = stockSymbols[0];
-  for (int i = 1; i < STOCK_MAX_SYMBOLS; i++) {
+  String symbols = "";
+  for (int i = 0; i < STOCK_MAX_SYMBOLS; i++) {
     if (strlen(stockSymbols[i]) > 0) {
-      symbols += ",";
+      if (symbols.length() > 0) symbols += ",";
       symbols += stockSymbols[i];
     }
+  }
+  if (symbols.length() == 0) {
+    for (int i = 0; i < STOCK_MAX_SYMBOLS; i++) stockData[i].is_valid = false;
+    esp_task_wdt_add(NULL);
+    return;
   }
   symbols.replace("/", "%2F");
 
   String url = "http://api.twelvedata.com/quote?symbol=" + symbols +
                "&dp=2&apikey=" + String(stockApiKey);
-  Serial.printf("[STOCK] GET %s\n", url.c_str());
+  Serial.printf("[STOCK] GET http://api.twelvedata.com/quote?symbol=%s&dp=2&apikey=***\n",
+                symbols.c_str());
 
   WiFiClient client;
   HTTPClient http;

@@ -277,6 +277,11 @@ void check_factory_reset() {
 
 SemaphoreHandle_t lvgl_mux = NULL;
 SemaphoreHandle_t devices_mux = NULL;
+volatile bool uiGridRefreshPending = false;
+volatile bool uiLangRefreshPending = false;
+volatile bool mqttRoomSubPending = false;
+volatile bool uiToastPending = false;
+char uiToastMsg[64] = "";
 
 // Network Task (Core 0)
 void network_task(void *pvParameters) {
@@ -433,6 +438,28 @@ void loop() {
     lv_disp_trig_activity(NULL);
   }
 
+  // Consume cross-core UI refresh flags safely on Core 1 inside lvgl_mux.
+  if (uiLangRefreshPending || uiGridRefreshPending || uiToastPending) {
+    if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(20)) == pdTRUE) {
+      if (uiLangRefreshPending) {
+        uiLangRefreshPending = false;
+        lang_load(currentLang);
+        ui_refresh_lang();
+        if (lv_scr_act() == ui_ScreenSettings)
+          build_settings_screen();
+      }
+      if (uiGridRefreshPending) {
+        uiGridRefreshPending = false;
+        rebuild_grid();
+      }
+      if (uiToastPending) {
+        uiToastPending = false;
+        ui_show_toast(uiToastMsg);
+      }
+      xSemaphoreGive(lvgl_mux);
+    }
+  }
+
   // Screensaver: only activate when STA is connected.
   // This avoids the panel going dark during captive-portal WiFi setup.
   uint32_t inactive_time = lv_disp_get_inactive_time(NULL);
@@ -440,8 +467,10 @@ void loop() {
   if (!screensaverActive && allowScreensaver && screensaverTimeoutMs > 0 &&
       (inactive_time > screensaverTimeoutMs)) {
     Serial.println("[SCREENSAVER] Activating!");
-    hal_lcd_set_brightness(80); // dim backlight
-    show_screensaver();
+    if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(20)) == pdTRUE) {
+      show_screensaver();
+      xSemaphoreGive(lvgl_mux);
+    }
   }
 
   // Global Time/Date Update (runs every second — uses the global lastTimeUpdate
@@ -473,26 +502,29 @@ void loop() {
       strftime(currentDate, sizeof(currentDate), "%a, %d %b %Y", &timeinfo);
     }
 
-    // Check scheduled scene triggers (once per minute internally)
-    checkSchedules();
-
-    // Always update time/wifi/mqtt indicator in the header
-    if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(10)) == pdTRUE) {
+    // Always update time/wifi/mqtt indicator in the header, and run schedule
+    // checks under lvgl_mux because executeScene() calls ui_show_toast().
+    if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(20)) == pdTRUE) {
+      checkSchedules();
       ui_update_header();
 
       // Update active screens
       if (screensaverActive) {
         update_screensaver();
-      } else {
+      } else if (lv_scr_act() == ui_ScreenSettings) {
+        ui_refresh_system_info();
       }
       xSemaphoreGive(lvgl_mux);
     }
   }
 
-  // Restore brightness when screensaver dismissed
+  // Restore user brightness when screensaver dismissed
   static bool wasSS = false;
   if (wasSS && !screensaverActive) {
-    hal_lcd_set_brightness(255);
+    int b = displayBrightness;
+    if (b < 10) b = 10;
+    if (b > 255) b = 255;
+    hal_lcd_set_brightness(b);
     request_network_state_sync(); // Let the network task do MQTT resubscribe work
     wasSS = false;
   }

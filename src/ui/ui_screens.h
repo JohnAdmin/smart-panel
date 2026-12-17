@@ -93,6 +93,8 @@ void build_settings_sidebar(lv_obj_t *screen);
 // Re-labels the sidebar tabs after a language change — they outlive the tab
 // bodies that build_settings_screen() re-creates.
 void ui_settings_refresh_chrome();
+void ui_set_settings_save_visible(bool visible);
+void ui_refresh_system_info();
 void btn_settings_event_cb(lv_event_t *e);
 void btn_back_to_main_cb(lv_event_t *e);
 void btn_goto_devices_cb(lv_event_t *e);
@@ -122,5 +124,6 @@ void cleanup_device_screen();
 void build_screensaver();
 void update_screensaver();
 void show_screensaver();
+void dismiss_screensaver();
 void invalidate_screensaver_build();
 void screensaver_touch_cb(lv_event_t *e);

@@ -170,7 +170,7 @@ static void wp_build_thumb(int idx) {
   Serial.printf("[UI] WP thumb %d decode: %s\n", idx + 1, ok ? "OK" : "FAIL");
 }
 
-// Handle Keyboard focus
+// Handle Keyboard focus & Done/Cancel dismissal
 void ta_wifi_event_cb(lv_event_t *e) {
   lv_event_code_t code = lv_event_get_code(e);
   lv_obj_t *ta = lv_event_get_target(e);
@@ -178,12 +178,20 @@ void ta_wifi_event_cb(lv_event_t *e) {
     if (kb) {
       lv_keyboard_set_textarea(kb, ta);
       lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_scroll_to_view(ta, LV_ANIM_ON);
     }
-  } else if (code == LV_EVENT_DEFOCUSED) {
+  } else if (code == LV_EVENT_DEFOCUSED || code == LV_EVENT_READY ||
+             code == LV_EVENT_CANCEL) {
     if (kb) {
       lv_keyboard_set_textarea(kb, NULL);
       lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
     }
+  }
+}
+
+static void settings_form_cancel_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+    build_settings_screen();
   }
 }
 
@@ -193,32 +201,43 @@ void build_wifi_setup_screen() {
     kb = NULL;
   }
   lv_obj_clean(set_container);
+  ui_set_settings_save_visible(true);
 
   const int card_w = UI_SETTINGS_W - 20;
-  lv_obj_t *card = ui_create_glass_card(set_container, card_w, 190);
-  lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 10);
+  lv_obj_t *card = ui_create_glass_card(set_container, card_w, UI_CONTENT_H - 16);
+  lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 8);
   lv_obj_set_style_pad_all(card, 12, 0);
+  lv_obj_set_style_pad_bottom(card, 148, 0); // scroll room above keyboard
+  lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(card, LV_DIR_VER);
+  ui_style_scrollbar(card);
 
   lv_obj_t *lbl_title = lv_label_create(card);
   lv_label_set_text_fmt(lbl_title, LV_SYMBOL_WIFI "  %s", L(L_WIFI_SETUP));
   lv_obj_set_style_text_color(lbl_title, CLR_PRIMARY, 0);
   lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_14, 0);
-  lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 0, 4);
+
+  lv_obj_t *btn_cancel = ui_create_pill_btn(card, 64, 26, L(L_CANCEL),
+                                            lv_color_hex(CLR_HEX_TEXT_MID),
+                                            settings_form_cancel_cb, NULL,
+                                            LV_EVENT_CLICKED);
+  lv_obj_align(btn_cancel, LV_ALIGN_TOP_RIGHT, 0, 0);
 
   ta_ssid = ui_create_textarea(card, card_w - 24, L(L_WIFI_SSID),
                                wifi_ssid.c_str(), ta_wifi_event_cb);
-  lv_obj_align(ta_ssid, LV_ALIGN_TOP_MID, 0, 30);
+  lv_obj_align(ta_ssid, LV_ALIGN_TOP_MID, 0, 36);
 
   ta_pass = ui_create_textarea(card, card_w - 24, L(L_WIFI_PASSWORD),
                                wifi_pass.c_str(), ta_wifi_event_cb);
-  lv_obj_align(ta_pass, LV_ALIGN_TOP_MID, 0, 82);
+  lv_obj_align(ta_pass, LV_ALIGN_TOP_MID, 0, 88);
   lv_textarea_set_password_mode(ta_pass, false);
 
   lv_obj_t *hint = lv_label_create(card);
   lv_label_set_text(hint, L(L_WEB_SAVE_RESTART));
   lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(hint, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
-  lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 144);
 
   // Hidden placeholders
   ta_mqtt_srv = NULL;
@@ -226,10 +245,6 @@ void build_wifi_setup_screen() {
   ta_mqtt_pwd = NULL;
   ta_city = NULL;
 
-  // The keyboard belongs to the screen, not to the 312 px content area — it
-  // needs the full width to be typeable, and it has to draw over the rail and
-  // the sidebar rather than be squeezed between them. build_settings_screen()
-  // deletes it, which is why it is tracked in the shared `kb` pointer.
   kb = lv_keyboard_create(lv_obj_get_screen(set_container));
   ui_style_keyboard(kb);
   lv_obj_set_size(kb, SCREEN_WIDTH, 136);
@@ -243,45 +258,53 @@ void btn_wifi_config_cb(lv_event_t *e) {
   }
 }
 
-// Same shape as build_wifi_setup_screen() — a stand-alone form dropped into
-// set_container so the shared header's Save button (btn_save_settings_cb)
-// picks up ta_mqtt_srv/usr/pwd instead of falling back to the stored values.
 void build_mqtt_setup_screen() {
   if (kb) {
     lv_obj_del(kb);
     kb = NULL;
   }
   lv_obj_clean(set_container);
+  ui_set_settings_save_visible(true);
 
   const int card_w = UI_SETTINGS_W - 20;
-  lv_obj_t *card = ui_create_glass_card(set_container, card_w, 244);
-  lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 10);
+  lv_obj_t *card = ui_create_glass_card(set_container, card_w, UI_CONTENT_H - 16);
+  lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 8);
   lv_obj_set_style_pad_all(card, 12, 0);
+  lv_obj_set_style_pad_bottom(card, 148, 0); // allows password field to scroll above kb
+  lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(card, LV_DIR_VER);
+  ui_style_scrollbar(card);
 
   lv_obj_t *lbl_title = lv_label_create(card);
   lv_label_set_text_fmt(lbl_title, LV_SYMBOL_SETTINGS "  %s", L(L_MQTT_SETUP));
   lv_obj_set_style_text_color(lbl_title, CLR_PRIMARY, 0);
   lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_14, 0);
-  lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_align(lbl_title, LV_ALIGN_TOP_LEFT, 0, 4);
+
+  lv_obj_t *btn_cancel = ui_create_pill_btn(card, 64, 26, L(L_CANCEL),
+                                            lv_color_hex(CLR_HEX_TEXT_MID),
+                                            settings_form_cancel_cb, NULL,
+                                            LV_EVENT_CLICKED);
+  lv_obj_align(btn_cancel, LV_ALIGN_TOP_RIGHT, 0, 0);
 
   ta_mqtt_srv = ui_create_textarea(card, card_w - 24, L(L_WEB_MQTT_SERVER),
                                    mqtt_server_ip.c_str(), ta_wifi_event_cb);
-  lv_obj_align(ta_mqtt_srv, LV_ALIGN_TOP_MID, 0, 30);
+  lv_obj_align(ta_mqtt_srv, LV_ALIGN_TOP_MID, 0, 36);
 
   ta_mqtt_usr = ui_create_textarea(card, card_w - 24, L(L_MQTT_USERNAME),
                                    mqtt_username.c_str(), ta_wifi_event_cb);
-  lv_obj_align(ta_mqtt_usr, LV_ALIGN_TOP_MID, 0, 82);
+  lv_obj_align(ta_mqtt_usr, LV_ALIGN_TOP_MID, 0, 88);
 
   ta_mqtt_pwd = ui_create_textarea(card, card_w - 24, L(L_MQTT_PASSWORD),
                                    mqtt_password.c_str(), ta_wifi_event_cb);
-  lv_obj_align(ta_mqtt_pwd, LV_ALIGN_TOP_MID, 0, 134);
+  lv_obj_align(ta_mqtt_pwd, LV_ALIGN_TOP_MID, 0, 140);
   lv_textarea_set_password_mode(ta_mqtt_pwd, false);
 
   lv_obj_t *hint = lv_label_create(card);
   lv_label_set_text(hint, L(L_WEB_SAVE_RESTART));
   lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(hint, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
-  lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 194);
 
   // Hidden placeholders — only this form's fields should reach Save.
   ta_ssid = NULL;
@@ -324,7 +347,7 @@ static lv_obj_t *settings_page(lv_obj_t *parent) {
 
 // One labelled setting. Returns the row so the caller can hang its control off
 // the right edge with LV_ALIGN_RIGHT_MID.
-static lv_obj_t *settings_row(lv_obj_t *page, const char *text, int h = 36) {
+static lv_obj_t *settings_row(lv_obj_t *page, const char *text, int h = 42) {
   lv_obj_t *row = lv_obj_create(page);
   lv_obj_set_size(row, LV_PCT(100), h);
   lv_obj_set_style_bg_color(row, lv_color_hex(CLR_HEX_SURFACE_1), 0);
@@ -519,16 +542,16 @@ static void build_tab_portal(lv_obj_t *page) {
 // again after lang_load(), which refills these with the new strings before any
 // widget can read them.
 #define SEG_CTRL_W 168
-// Design calls for 21 px; 22 keeps the row an even number of pixels tall
-// around the label without dropping below the spec's touch height.
-#define SEG_CTRL_H 22
+// Enlarged from 22 to 28 px for reliable finger taps on the 3.5" capacitive panel.
+#define SEG_CTRL_H 28
 
 static void build_tab_display(lv_obj_t *page) {
   // Brightness
   lv_obj_t *row_br = settings_row(page, L(L_BRIGHTNESS));
   lv_obj_t *slider = lv_slider_create(row_br);
-  lv_obj_set_size(slider, SEG_CTRL_W, 8);
+  lv_obj_set_size(slider, SEG_CTRL_W, 12);
   ui_style_slider(slider);
+  lv_obj_set_style_pad_all(slider, 6, LV_PART_KNOB);
   lv_slider_set_range(slider, 10, 255);
   lv_slider_set_value(slider, displayBrightness, LV_ANIM_OFF);
   lv_obj_align(slider, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -630,10 +653,26 @@ static void build_tab_display(lv_obj_t *page) {
       });
   lv_obj_align(seg_lay, LV_ALIGN_RIGHT_MID, 0, 0);
 
+  // Large tiles (1-col vs 2-col device tiles)
+  static const char *map_tile[3];
+  map_tile[0] = "2 Col"; map_tile[1] = "1 Col"; map_tile[2] = "";
+  lv_obj_t *row_tile = settings_row(page, L(L_TILE_SIZE));
+  lv_obj_t *seg_tile = ui_create_segmented(
+      row_tile, map_tile, SEG_CTRL_W, SEG_CTRL_H, useLargeTiles ? 1 : 0,
+      [](lv_event_t *e) {
+        useLargeTiles =
+            (lv_btnmatrix_get_selected_btn(lv_event_get_target(e)) == 1);
+        Preferences p; p.begin(NVS_NAMESPACE, false);
+        p.putBool("large_tiles", useLargeTiles);
+        p.end();
+        rebuild_grid();
+      });
+  lv_obj_align(seg_tile, LV_ALIGN_RIGHT_MID, 0, 0);
+
   // Haptic
   lv_obj_t *row_hap = settings_row(page, L(L_HAPTIC));
   lv_obj_t *sw_haptic = lv_switch_create(row_hap);
-  lv_obj_set_size(sw_haptic, 40, 22);
+  lv_obj_set_size(sw_haptic, 44, 24);
   lv_obj_align(sw_haptic, LV_ALIGN_RIGHT_MID, 0, 0);
   ui_style_switch(sw_haptic);
   if (hapticEnabled) lv_obj_add_state(sw_haptic, LV_STATE_CHECKED);
@@ -651,8 +690,13 @@ static void build_tab_display(lv_obj_t *page) {
       },
       LV_EVENT_ALL, NULL);
 
-  // Wallpaper — three presets plus a clear button
-  lv_obj_t *row_wp = settings_row(page, L(L_WALLPAPER), 82);
+  // Wallpaper — place title at TOP_LEFT so thumbnail 0 never overlaps it.
+  lv_obj_t *row_wp = settings_row(page, NULL, 92);
+  lv_obj_t *wp_lbl = lv_label_create(row_wp);
+  lv_label_set_text(wp_lbl, L(L_WALLPAPER));
+  lv_obj_set_style_text_font(wp_lbl, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_color(wp_lbl, lv_color_hex(CLR_HEX_TEXT_MID), 0);
+  lv_obj_align(wp_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
   for (int i = 0; i < 3; i++) wp_build_thumb(i);
   for (int i = 0; i < 4; i++) {
     lv_obj_t *frame = lv_obj_create(row_wp);
@@ -815,22 +859,32 @@ static void build_panel_name_form() {
 // Both are irreversible from the panel's point of view, so both confirm. The
 // factory reset used to be reachable only by holding the screen during boot,
 // which nobody discovers by accident — or on purpose.
-static bool s_pending_factory_reset = false;
+enum DangerAction { DANGER_NONE = 0, DANGER_RESTART, DANGER_FACTORY, DANGER_RESET_PASS };
+static DangerAction s_pending_danger = DANGER_NONE;
 
 static void danger_msgbox_cb(lv_event_t *e) {
   lv_obj_t *mbox = lv_event_get_current_target(e);
   const bool yes = (lv_msgbox_get_active_btn(mbox) == 0);
-  const bool wipe = s_pending_factory_reset;
-  s_pending_factory_reset = false;
+  const DangerAction act = s_pending_danger;
+  s_pending_danger = DANGER_NONE;
   lv_msgbox_close(mbox);
   if (!yes) return;
   Serial.flush();
-  if (wipe) factory_reset_now(); // wipes, then restarts
-  else      ESP.restart();
+  if (act == DANGER_FACTORY) {
+    factory_reset_now();
+  } else if (act == DANGER_RESET_PASS) {
+    ui_show_toast(L(L_SAVED));
+    applySettings(wifi_ssid.c_str(), wifi_pass.c_str(), mqtt_server_ip.c_str(),
+                  mqtt_username.c_str(), mqtt_password.c_str(), weatherCity,
+                  panelTitle, themeDark, useLargeTiles, displayBrightness,
+                  use24HourFormat, "admin", "admin", gmtOffsetHours);
+  } else if (act == DANGER_RESTART) {
+    ESP.restart();
+  }
 }
 
-static void confirm_danger(const char *title, const char *msg, bool wipe) {
-  s_pending_factory_reset = wipe;
+static void confirm_danger(const char *title, const char *msg, DangerAction act) {
+  s_pending_danger = act;
   static const char *btns[3];
   btns[0] = L(L_YES);
   btns[1] = L(L_NO);
@@ -839,6 +893,37 @@ static void confirm_danger(const char *title, const char *msg, bool wipe) {
   ui_style_msgbox(mbox);
   lv_obj_center(mbox);
   lv_obj_add_event_cb(mbox, danger_msgbox_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+// Live system-tab widget pointers (cleared whenever build_settings_screen runs)
+static lv_obj_t *s_sys_uptime_val = NULL;
+static lv_obj_t *s_sys_chip_val = NULL;
+static lv_obj_t *s_sys_ota_bar = NULL;
+static lv_obj_t *s_sys_ota_pct = NULL;
+
+void ui_refresh_system_info() {
+  if (s_settings_tab != SET_TAB_SYSTEM) return;
+  if (s_sys_uptime_val) {
+    const unsigned long up = millis() / 1000;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%lud %02lu:%02lu", up / 86400,
+             (up % 86400) / 3600, (up % 3600) / 60);
+    lv_label_set_text(s_sys_uptime_val, buf);
+  }
+  if (s_sys_chip_val) {
+    const float die_c = temperatureRead();
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%.1f\xC2\xB0" "C", die_c);
+    lv_label_set_text(s_sys_chip_val, buf);
+  }
+  if (otaActive) {
+    if (!s_sys_ota_bar) {
+      build_settings_screen();
+      return;
+    }
+    lv_bar_set_value(s_sys_ota_bar, otaProgressPct, LV_ANIM_OFF);
+    if (s_sys_ota_pct) lv_label_set_text_fmt(s_sys_ota_pct, "%d%%", otaProgressPct);
+  }
 }
 
 // A full-width outlined danger row. Never a filled button — a destructive
@@ -881,18 +966,41 @@ static void build_tab_system(lv_obj_t *page) {
   const unsigned long up = millis() / 1000;
   snprintf(buf, sizeof(buf), "%lud %02lu:%02lu", up / 86400,
            (up % 86400) / 3600, (up % 3600) / 60);
-  settings_status_row(page, "Uptime", buf, lv_color_hex(CLR_HEX_OK));
+  {
+    lv_obj_t *row = settings_row(page, NULL);
+    lv_obj_t *dot = ui_create_dot(row, 7, lv_color_hex(CLR_HEX_OK));
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *lbl = lv_label_create(row);
+    lv_label_set_text(lbl, "Uptime");
+    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(CLR_HEX_TEXT_MID), 0);
+    lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 14, 0);
+    s_sys_uptime_val = lv_label_create(row);
+    lv_label_set_text(s_sys_uptime_val, buf);
+    lv_obj_set_style_text_font(s_sys_uptime_val, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_sys_uptime_val, lv_color_hex(CLR_HEX_TEXT_HI), 0);
+    lv_obj_align(s_sys_uptime_val, LV_ALIGN_RIGHT_MID, 0, 0);
+  }
 
-  // ESP32-S3 internal die sensor — not the room temperature. It runs well
-  // above ambient behind a backlit panel, so the thresholds are set against
-  // what the silicon cares about, not what a room would.
   {
     const float die_c = temperatureRead();
     snprintf(buf, sizeof(buf), "%.1f\xC2\xB0" "C", die_c);
-    settings_status_row(page, "Chip", buf,
-                        lv_color_hex(die_c >= 80.0f   ? CLR_HEX_DANGER
-                                     : die_c >= 65.0f ? CLR_HEX_ACCENT
-                                                      : CLR_HEX_OK));
+    lv_color_t dc = lv_color_hex(die_c >= 80.0f   ? CLR_HEX_DANGER
+                                 : die_c >= 65.0f ? CLR_HEX_ACCENT
+                                                  : CLR_HEX_OK);
+    lv_obj_t *row = settings_row(page, NULL);
+    lv_obj_t *dot = ui_create_dot(row, 7, dc);
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *lbl = lv_label_create(row);
+    lv_label_set_text(lbl, "Chip");
+    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(CLR_HEX_TEXT_MID), 0);
+    lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 14, 0);
+    s_sys_chip_val = lv_label_create(row);
+    lv_label_set_text(s_sys_chip_val, buf);
+    lv_obj_set_style_text_font(s_sys_chip_val, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_sys_chip_val, lv_color_hex(CLR_HEX_TEXT_HI), 0);
+    lv_obj_align(s_sys_chip_val, LV_ALIGN_RIGHT_MID, 0, 0);
   }
 
   // Internal RAM is the one that runs out — LVGL objects, the MQTT buffers and
@@ -922,22 +1030,22 @@ static void build_tab_system(lv_obj_t *page) {
   // progress while an upload is landing.
   if (otaActive) {
     lv_obj_t *row = settings_row(page, L(L_UPDATING), 46);
-    lv_obj_t *bar = lv_bar_create(row);
-    lv_obj_set_size(bar, 168, 8);
-    lv_obj_align(bar, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_bar_set_range(bar, 0, 100);
-    lv_bar_set_value(bar, otaProgressPct, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(CLR_HEX_SURFACE_2), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(bar, 3, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(CLR_HEX_ACCENT), LV_PART_INDICATOR);
-    lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
+    s_sys_ota_bar = lv_bar_create(row);
+    lv_obj_set_size(s_sys_ota_bar, 168, 8);
+    lv_obj_align(s_sys_ota_bar, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+    lv_bar_set_range(s_sys_ota_bar, 0, 100);
+    lv_bar_set_value(s_sys_ota_bar, otaProgressPct, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(s_sys_ota_bar, lv_color_hex(CLR_HEX_SURFACE_2), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_sys_ota_bar, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_sys_ota_bar, 3, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_sys_ota_bar, lv_color_hex(CLR_HEX_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_radius(s_sys_ota_bar, 3, LV_PART_INDICATOR);
 
-    lv_obj_t *pct = lv_label_create(row);
-    lv_label_set_text_fmt(pct, "%d%%", otaProgressPct);
-    lv_obj_set_style_text_font(pct, &lv_font_montserrat_12, 0);
-    lv_obj_set_style_text_color(pct, lv_color_hex(CLR_HEX_ACCENT), 0);
-    lv_obj_align(pct, LV_ALIGN_TOP_RIGHT, 0, 0);
+    s_sys_ota_pct = lv_label_create(row);
+    lv_label_set_text_fmt(s_sys_ota_pct, "%d%%", otaProgressPct);
+    lv_obj_set_style_text_font(s_sys_ota_pct, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_sys_ota_pct, lv_color_hex(CLR_HEX_ACCENT), 0);
+    lv_obj_align(s_sys_ota_pct, LV_ALIGN_TOP_RIGHT, 0, 0);
   } else {
     settings_status_row(page, "Firmware", FW_VERSION,
                         lv_color_hex(CLR_HEX_TEXT_LOW));
@@ -946,20 +1054,17 @@ static void build_tab_system(lv_obj_t *page) {
   settings_link_row(page, LV_SYMBOL_WIFI, L(L_WIFI_SETUP), btn_wifi_config_cb);
   settings_link_row(page, LV_SYMBOL_SETTINGS, L(L_MQTT_SETUP), btn_mqtt_config_cb);
 
-  // Reset web auth back to admin/admin
+  // Reset web auth back to admin/admin — confirmed first
   danger_row(page, LV_SYMBOL_WARNING, L(L_RESET_PASS), [](lv_event_t *e) {
-    applySettings(wifi_ssid.c_str(), wifi_pass.c_str(), mqtt_server_ip.c_str(),
-                  mqtt_username.c_str(), mqtt_password.c_str(), weatherCity,
-                  panelTitle, themeDark, useLargeTiles, displayBrightness,
-                  use24HourFormat, "admin", "admin");
+    confirm_danger(L(L_RESET_PASS), L(L_CONFIRM_RESTART), DANGER_RESET_PASS);
   });
 
   danger_row(page, LV_SYMBOL_REFRESH, L(L_RESTART), [](lv_event_t *e) {
-    confirm_danger(L(L_RESTART), L(L_CONFIRM_RESTART), false);
+    confirm_danger(L(L_RESTART), L(L_CONFIRM_RESTART), DANGER_RESTART);
   });
 
   danger_row(page, LV_SYMBOL_TRASH, L(L_FACTORY_RESET), [](lv_event_t *e) {
-    confirm_danger(L(L_FACTORY_RESET), L(L_CONFIRM_FACTORY_RESET), true);
+    confirm_danger(L(L_FACTORY_RESET), L(L_CONFIRM_FACTORY_RESET), DANGER_FACTORY);
   });
 }
 
@@ -969,6 +1074,13 @@ static void build_tab_system(lv_obj_t *page) {
 void build_settings_screen() {
   if (set_container == NULL)
     return;
+
+  // Hide header Save button whenever showing a normal tab (auto-saves).
+  ui_set_settings_save_visible(false);
+  s_sys_uptime_val = NULL;
+  s_sys_chip_val = NULL;
+  s_sys_ota_bar = NULL;
+  s_sys_ota_pct = NULL;
 
   // The keyboard is parented to the screen, not to set_container, so it can
   // span the full width over the rail and sidebar. That also means cleaning
@@ -1059,8 +1171,7 @@ void btn_back_to_main_cb(lv_event_t *e) {
 
 void btn_save_settings_cb(lv_event_t *e) {
   lv_event_code_t code = lv_event_get_code(e);
-  if (code == LV_EVENT_CLICKED || code == LV_EVENT_SHORT_CLICKED ||
-      code == LV_EVENT_RELEASED) {
+  if (code == LV_EVENT_CLICKED) {
     const char *s_ssid =
         ta_ssid ? lv_textarea_get_text(ta_ssid) : wifi_ssid.c_str();
     const char *s_pass =
@@ -1074,18 +1185,14 @@ void btn_save_settings_cb(lv_event_t *e) {
     const char *s_city = ta_city ? lv_textarea_get_text(ta_city) : weatherCity;
 
     Serial.printf("[UI] Save Settings event=%d\n", (int)code);
+    ui_show_toast(L(L_SAVED));
     applySettings(s_ssid, s_pass, s_srv, s_usr, s_pwd, s_city, panelTitle,
                    themeDark, useLargeTiles, displayBrightness, use24HourFormat,
-                   web_user.c_str(), web_pass.c_str());
+                   web_user.c_str(), web_pass.c_str(), gmtOffsetHours);
 
-    // Force a hard reboot directly from the UI task. We can't rely on the
-    // main task's pending_ota_reboot handler because it may still be blocked
-    // inside network_setup() (e.g. WiFi.begin retry loop) and never service
-    // the flag. Restart from here always works because the UI task runs on
-    // a different core/task than the network setup blocking call.
     Serial.println("[UI] Restarting to apply settings...");
     Serial.flush();
-    delay(300); // let serial flush + give user visual feedback
+    delay(300);
     ESP.restart();
   }
 }

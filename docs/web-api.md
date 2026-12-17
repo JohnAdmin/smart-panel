@@ -9,20 +9,28 @@ Auth, default `admin` / `admin`.
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| GET/PUT | `/api/config` | WiFi, MQTT, timezone, theme settings |
-| GET/POST | `/api/devices` | Device list + bulk import |
-| GET/POST | `/api/rooms` | Room icon + climate topic (matched by name; restart to re-subscribe) |
-| PUT/DELETE | `/api/devices/:id` | Edit/delete device |
-| GET/POST | `/api/scenes` | Scene list + create |
-| PUT/DELETE | `/api/scenes/:id` | Edit/delete scene |
-| GET/POST | `/api/schedules` | Schedule list + create |
-| PUT/DELETE | `/api/schedules/:id` | Edit/delete schedule |
-| GET | `/api/status` | Real-time device states |
+| GET | `/` | Serves the embedded SPA (`src/web_page.cpp`) |
+| GET | `/api/health` | Lightweight unauthenticated health check (`{"ok":true,"fw":"..."}`) for reboot reconnect detection |
+| GET | `/api/config` | Current WiFi/MQTT/Display/Screensaver/Haptic settings + devices (with live `status` and `brightness`) |
+| POST | `/api/save` | Save settings and/or devices (`no_restart: true` applies display/device changes live; `allow_empty_devices: true` permits deleting last device) |
+| POST | `/api/restart` | Restart the panel |
+| POST | `/api/device/test` | Toggle a configured device live (`{"index": i}`) |
+| GET/POST | `/api/rooms` | Room icon + climate topic (matched by name; subscribes live without reboot) |
+| GET/POST | `/api/scenes` | Scene list + save (refreshes panel live) |
+| POST | `/api/scene/run` | Execute a scene live (`{"index": i}`) |
+| GET/POST | `/api/schedules` | Schedule list + save (refreshes panel live) |
 | GET/POST | `/api/stock-config` | Stock ticker symbols + API key (NVS-backed) |
-| POST | `/api/fw/upload` | OTA firmware binary upload |
-| POST | `/api/wallpaper/upload` | Custom wallpaper upload |
-| GET | `/api/wallpaper/status` | Check wallpaper existence |
-| GET | `/api/qrcode` | WiFi QR code SVG |
+| POST | `/api/ss-timeout` | Update screensaver timeout in seconds (`0` = Never, or `30–600`) |
+| GET | `/api/sysinfo` | Uptime, heap, PSRAM, storage, RSSI, IP, MAC, firmware version, MQTT status, chip temperature |
+| GET | `/api/lang` | Active language translation dictionary |
+| POST | `/api/lang/set` | Switch panel + portal language (`{"code": "en"|"th"}`) |
+| POST | `/api/lang/upload` | Upload `/lang_<code>.json` to LittleFS (authenticated) |
+| POST | `/api/update` | OTA firmware `.bin` upload (returns HTTP `200 OK` or `500 FAIL`) |
+| GET | `/api/wallpaper-status` | Check wallpaper existence and size |
+| POST | `/api/wallpaper-upload` | Custom wallpaper upload (JPEG/PNG/BMP) |
+| POST | `/api/wallpaper-preset` | Apply built-in preset wallpaper (`{"id": 1..3}`) |
+| POST | `/api/wallpaper-delete` | Remove custom wallpaper |
+| GET | `/wallpaper.jpg` | Serve active wallpaper |
 | GET | `/default[1-3].jpg` | Built-in preset wallpapers |
 
 ## Editing the Portal

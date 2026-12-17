@@ -65,6 +65,15 @@ static lv_obj_t *s_hdr_rssi = NULL;
 // Settings header labels (need refresh on language change)
 static lv_obj_t *s_lbl_settings_title = NULL;
 static lv_obj_t *s_lbl_btn_save = NULL;
+static lv_obj_t *s_btn_settings_save = NULL;
+
+void ui_set_settings_save_visible(bool visible) {
+  if (!s_btn_settings_save) return;
+  if (visible)
+    lv_obj_clear_flag(s_btn_settings_save, LV_OBJ_FLAG_HIDDEN);
+  else
+    lv_obj_add_flag(s_btn_settings_save, LV_OBJ_FLAG_HIDDEN);
+}
 
 // ========================================================
 //  UI INIT
@@ -78,7 +87,7 @@ void ui_init() {
   // Wallpaper canvas is drawn as a child; keep screen bg transparent when
   // wallpaper is used. Without wallpaper the bg stays solid black (set below
   // after the load attempt).
-  lv_obj_set_style_bg_color(ui_ScreenMain, CLR_BG_DEEP, 0);
+  lv_obj_set_style_bg_color(ui_ScreenMain, lv_color_hex(CLR_HEX_SURFACE_0), 0);
   lv_obj_set_style_bg_opa(ui_ScreenMain, LV_OPA_COVER, 0);
 
   // Use palette macros — Q4: avoid raw hex in ui.cpp
@@ -229,7 +238,7 @@ void ui_init() {
     lv_obj_set_style_pad_all(scrim, 0, 0);
     lv_obj_clear_flag(scrim, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
   } else {
-    lv_obj_set_style_bg_color(ui_ScreenSettings, CLR_BG_DEEP, 0);
+    lv_obj_set_style_bg_color(ui_ScreenSettings, lv_color_hex(CLR_HEX_SURFACE_0), 0);
     lv_obj_set_style_bg_opa(ui_ScreenSettings, LV_OPA_COVER, 0);
   }
 
@@ -249,12 +258,16 @@ void ui_init() {
   lv_obj_align(shdr_title, LV_ALIGN_LEFT_MID, 12, 0);
   s_lbl_settings_title = shdr_title;
 
-  // Save button — accent
-  lv_obj_t *btn_sv = ui_create_accent_btn(shdr, 84, 26, "",
+  // Save button — accent, shown only when an editable form (Wi-Fi/MQTT) is open
+  // so tapping it on auto-saving Display/Portal/System tabs cannot trigger an
+  // accidental hard reboot.
+  lv_obj_t *btn_sv = ui_create_accent_btn(shdr, 88, 28, "",
                                           btn_save_settings_cb);
   lv_obj_align(btn_sv, LV_ALIGN_RIGHT_MID, -10, 0);
+  s_btn_settings_save = btn_sv;
   s_lbl_btn_save = lv_obj_get_child(btn_sv, 0);
   lv_label_set_text_fmt(s_lbl_btn_save, LV_SYMBOL_OK " %s", L(L_SAVE));
+  lv_obj_add_flag(btn_sv, LV_OBJ_FLAG_HIDDEN);
 
   // Tab sidebar, then the content area it drives
   build_settings_sidebar(ui_ScreenSettings);
@@ -364,6 +377,7 @@ void ui_refresh_lang() {
   ui_settings_refresh_chrome();
   if (s_lbl_btn_save)
     lv_label_set_text_fmt(s_lbl_btn_save, LV_SYMBOL_OK " %s", L(L_SAVE));
+  invalidate_screensaver_build();
   rebuild_grid();
 }
 
@@ -396,13 +410,13 @@ void ui_show_toast(const char *msg) {
     s_toast_tmr = NULL;
   }
 
-  // Create toast pill on top of the active screen
-  lv_obj_t *scr = lv_scr_act();
-  s_toast_obj = lv_obj_create(scr);
+  // Create toast pill on lv_layer_top() so it survives sub-screen deletion
+  // without dangling pointers, and center it over the 428 px content area.
+  s_toast_obj = lv_obj_create(lv_layer_top());
   lv_obj_set_size(s_toast_obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_style_pad_ver(s_toast_obj, 8, 0);
   lv_obj_set_style_pad_hor(s_toast_obj, 18, 0);
-  lv_obj_align(s_toast_obj, LV_ALIGN_BOTTOM_MID, 0, -14);
+  lv_obj_align(s_toast_obj, LV_ALIGN_BOTTOM_MID, UI_RAIL_W / 2, -14);
   lv_obj_set_style_bg_color(s_toast_obj, lv_color_hex(CLR_HEX_SURFACE_2), 0);
   lv_obj_set_style_bg_opa(s_toast_obj, LV_OPA_COVER, 0);
   lv_obj_set_style_border_color(s_toast_obj, lv_color_hex(CLR_HEX_HAIRLINE), 0);
@@ -415,7 +429,7 @@ void ui_show_toast(const char *msg) {
   lv_obj_set_style_shadow_width(s_toast_obj, 18, 0);
   lv_obj_set_style_shadow_ofs_y(s_toast_obj, 4, 0);
   lv_obj_set_style_shadow_opa(s_toast_obj, LV_OPA_50, 0);
-  lv_obj_clear_flag(s_toast_obj, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(s_toast_obj, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
   lv_obj_t *lbl = lv_label_create(s_toast_obj);
   lv_label_set_text(lbl, msg);

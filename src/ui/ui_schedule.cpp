@@ -1,5 +1,6 @@
 #include "../../include/schedule.h"
 #include "../../include/scene.h"
+#include "../../include/globals.h"
 #include "../lang.h"
 #include "ui_helpers.h"
 #include "ui_screens.h"
@@ -18,6 +19,8 @@ static const char *get_day_label(int d) {
   return L(day_keys[d]);
 }
 
+static void rerender_schedule_async(void *unused);
+
 static void toggle_schedule_cb(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
   int idx = (int)(ptrdiff_t)lv_event_get_user_data(e);
@@ -25,6 +28,7 @@ static void toggle_schedule_cb(lv_event_t *e) {
   schedules[idx].enabled =
       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
   saveSchedules();
+  lv_async_call(rerender_schedule_async, NULL);
 }
 
 // Deleting a schedule can't be undone, and the row it lives on also carries a
@@ -103,7 +107,7 @@ void build_schedule_view(lv_obj_t *parent) {
     // 460 px, which overflowed once the nav rail took the content area down to
     // 428.
     lv_obj_t *row = lv_obj_create(list);
-    lv_obj_set_size(row, LV_PCT(100), 44);
+    lv_obj_set_size(row, LV_PCT(100), 50);
     lv_obj_set_style_bg_color(row, lv_color_hex(CLR_HEX_SURFACE_1), 0);
     lv_obj_set_style_bg_grad_dir(row, LV_GRAD_DIR_NONE, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_90, 0);
@@ -118,9 +122,16 @@ void build_schedule_view(lv_obj_t *parent) {
     lv_obj_set_style_pad_all(row, 10, 0);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Time — the thing you scan the list for, so it leads and stays largest
-    char time_buf[8];
-    snprintf(time_buf, sizeof(time_buf), "%02d:%02d", sc.hour, sc.minute);
+    // Time — respects 12h/24h setting
+    char time_buf[16];
+    if (use24HourFormat) {
+      snprintf(time_buf, sizeof(time_buf), "%02d:%02d", sc.hour, sc.minute);
+    } else {
+      int h12 = sc.hour % 12;
+      if (h12 == 0) h12 = 12;
+      snprintf(time_buf, sizeof(time_buf), "%d:%02d%s", h12, sc.minute,
+               sc.hour < 12 ? "a" : "p");
+    }
     lv_obj_t *time_lbl = lv_label_create(row);
     lv_label_set_text(time_lbl, time_buf);
     lv_obj_set_style_text_font(time_lbl, &lv_font_montserrat_16, 0);
@@ -140,7 +151,7 @@ void build_schedule_view(lv_obj_t *parent) {
     lv_obj_set_style_text_color(scene_lbl, lv_color_hex(CLR_HEX_TEXT_HI), 0);
     lv_label_set_long_mode(scene_lbl, LV_LABEL_LONG_DOT);
     lv_obj_set_width(scene_lbl, 150);
-    lv_obj_align(scene_lbl, LV_ALIGN_LEFT_MID, 56, -7);
+    lv_obj_align(scene_lbl, LV_ALIGN_LEFT_MID, 66, -8);
 
     // Days
     char days_buf[32] = "";
@@ -161,16 +172,16 @@ void build_schedule_view(lv_obj_t *parent) {
     lv_obj_set_style_text_color(days_lbl, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
     lv_label_set_long_mode(days_lbl, LV_LABEL_LONG_DOT);
     lv_obj_set_width(days_lbl, 150);
-    lv_obj_align(days_lbl, LV_ALIGN_LEFT_MID, 56, 8);
+    lv_obj_align(days_lbl, LV_ALIGN_LEFT_MID, 66, 9);
 
-    // Delete — outlined, never a filled danger button
+    // Delete — 30x30 target separated cleanly from the enable switch
     lv_obj_t *btn_del = lv_btn_create(row);
-    lv_obj_set_size(btn_del, 26, 24);
+    lv_obj_set_size(btn_del, 30, 30);
     lv_obj_align(btn_del, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_set_style_bg_opa(btn_del, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(btn_del, lv_color_hex(CLR_HEX_HAIRLINE), 0);
     lv_obj_set_style_border_width(btn_del, 1, 0);
-    lv_obj_set_style_radius(btn_del, 7, 0);
+    lv_obj_set_style_radius(btn_del, 8, 0);
     lv_obj_set_style_shadow_width(btn_del, 0, 0);
     lv_obj_set_style_bg_color(btn_del, lv_color_hex(CLR_HEX_DANGER),
                               LV_STATE_PRESSED);
@@ -183,10 +194,10 @@ void build_schedule_view(lv_obj_t *parent) {
     lv_obj_set_style_text_color(lbl_del, lv_color_hex(CLR_HEX_DANGER_HI), 0);
     lv_obj_center(lbl_del);
 
-    // Enable / disable
+    // Enable / disable — 44x24 switch with 16 px clear gap before delete
     lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_set_size(sw, 38, 21);
-    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -34, 0);
+    lv_obj_set_size(sw, 44, 24);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -46, 0);
     ui_style_switch(sw);
     if (sc.enabled) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, toggle_schedule_cb, LV_EVENT_VALUE_CHANGED,
