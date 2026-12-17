@@ -15,6 +15,7 @@ Auth, default `admin` / `admin`.
 | POST | `/api/save` | Save settings and/or devices (`no_restart: true` applies display/device changes live; `allow_empty_devices: true` permits deleting last device) |
 | POST | `/api/restart` | Restart the panel |
 | POST | `/api/device/test` | Toggle a configured device live (`{"index": i}`) |
+| POST | `/api/device/timer` | Set/cancel device sleep timer in minutes (`{"index": i, "minutes": 30}`) |
 | GET/POST | `/api/rooms` | Room icon + climate topic (matched by name; subscribes live without reboot) |
 | GET/POST | `/api/scenes` | Scene list + save (refreshes panel live) |
 | POST | `/api/scene/run` | Execute a scene live (`{"index": i}`) |

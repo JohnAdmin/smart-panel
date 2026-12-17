@@ -557,6 +557,47 @@ static void build_tab_display(lv_obj_t *page) {
   lv_obj_align(slider, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_add_event_cb(slider, brightness_slider_event_cb, LV_EVENT_ALL, NULL);
 
+  // Night Mode (auto-dim schedule)
+  {
+    lv_obj_t *row_nm = settings_row(page, NULL, 46);
+    lv_obj_t *nm_lbl = lv_label_create(row_nm);
+    lv_label_set_text(nm_lbl, L(L_NIGHT_MODE));
+    lv_obj_set_style_text_font(nm_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(nm_lbl, lv_color_hex(CLR_HEX_TEXT_MID), 0);
+    lv_obj_align(nm_lbl, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    char nbuf[32];
+    snprintf(nbuf, sizeof(nbuf), "%02d:00 - %02d:00 (%d%%)", nightStartHour,
+             nightEndHour, (nightBrightness * 100) / 255);
+    lv_obj_t *nm_sub = lv_label_create(row_nm);
+    lv_label_set_text(nm_sub, nbuf);
+    lv_obj_set_style_text_font(nm_sub, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(nm_sub,
+                                lv_color_hex(is_night_mode_active()
+                                                 ? CLR_HEX_ACCENT_HI
+                                                 : CLR_HEX_TEXT_LOW), 0);
+    lv_obj_align(nm_sub, LV_ALIGN_BOTTOM_LEFT, 0, 1);
+
+    lv_obj_t *sw_nm = lv_switch_create(row_nm);
+    lv_obj_set_size(sw_nm, 44, 24);
+    lv_obj_align(sw_nm, LV_ALIGN_RIGHT_MID, 0, 0);
+    ui_style_switch(sw_nm);
+    if (nightModeEnabled) lv_obj_add_state(sw_nm, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(
+        sw_nm,
+        [](lv_event_t *e) {
+          if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED) {
+            nightModeEnabled =
+                lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+            Preferences p; p.begin(NVS_NAMESPACE, false);
+            p.putBool("night_en", nightModeEnabled);
+            p.end();
+            hal_lcd_set_brightness(get_effective_brightness());
+          }
+        },
+        LV_EVENT_ALL, NULL);
+  }
+
   // Time format
   static const char *map_tf[4];
   map_tf[0] = L(L_TIME_12H); map_tf[1] = L(L_TIME_24H); map_tf[2] = "";

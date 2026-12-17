@@ -213,6 +213,10 @@ void web_server_init() {
     doc["large_tiles"] = useLargeTiles;
     doc["home_layout"] = homeLayoutStyle;
     doc["haptic"] = hapticEnabled;
+    doc["night_mode"] = nightModeEnabled;
+    doc["night_start"] = nightStartHour;
+    doc["night_end"] = nightEndHour;
+    doc["night_brightness"] = nightBrightness;
     doc["time_24h"] = use24HourFormat;
     doc["brightness"] = displayBrightness;
     doc["gmt_offset"] = gmtOffsetHours;
@@ -237,6 +241,7 @@ void web_server_init() {
       dev["is_favorite"] = devices[i].is_favorite;
       dev["status"] = devices[i].status;
       dev["brightness"] = devices[i].brightness;
+      dev["sleep_rem_sec"] = get_device_sleep_remaining_sec(i);
     }
 
     size_t written = serializeJson(doc, *response);
@@ -410,6 +415,22 @@ void web_server_init() {
               hapticEnabled = doc["haptic"].as<bool>();
               preferences.putBool("haptic", hapticEnabled);
             }
+            if (doc["night_mode"].is<bool>()) {
+              nightModeEnabled = doc["night_mode"].as<bool>();
+              preferences.putBool("night_en", nightModeEnabled);
+            }
+            if (doc["night_start"].is<int>()) {
+              nightStartHour = constrain(doc["night_start"].as<int>(), 0, 23);
+              preferences.putInt("night_start", nightStartHour);
+            }
+            if (doc["night_end"].is<int>()) {
+              nightEndHour = constrain(doc["night_end"].as<int>(), 0, 23);
+              preferences.putInt("night_end", nightEndHour);
+            }
+            if (doc["night_brightness"].is<int>()) {
+              nightBrightness = constrain(doc["night_brightness"].as<int>(), 10, 255);
+              preferences.putInt("night_br", nightBrightness);
+            }
             if (doc["ss_timeout"].is<int>()) {
               int secs = doc["ss_timeout"].as<int>();
               if (secs <= 0) secs = 0;
@@ -436,7 +457,7 @@ void web_server_init() {
             preferences.end();
 
             if (!screensaverActive) {
-              hal_lcd_set_brightness(displayBrightness);
+              hal_lcd_set_brightness(get_effective_brightness());
             }
             uiGridRefreshPending = true;
 
@@ -1066,6 +1087,61 @@ void web_server_init() {
           char resp[96];
           snprintf(resp, sizeof(resp), "{\"ok\":true,\"status\":%s,\"brightness\":%d}",
                    st ? "true" : "false", br);
+          request->send(200, "application/json", resp);
+        });
+      });
+
+  // Set or cancel a device sleep timer (auto-off countdown in minutes)
+  server.on(
+      "/api/device/timer", HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        if (!web_require_auth(request))
+          return;
+      },
+      NULL,
+      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
+         size_t index, size_t total) {
+        if (!web_authed(request))
+          return;
+        web_collect_json_body(
+            request, data, len, index, total, 256, "/api/device/timer",
+            [request](JsonDocument &doc) {
+          int idx = doc["index"] | -1;
+          int mins = doc["minutes"] | 0;
+          if (idx < 0 || idx >= deviceCount) {
+            request->send(404, "application/json", "{\"error\":\"Device not found\"}");
+            return;
+          }
+          if (mins < 0) mins = 0;
+          if (mins > 480) mins = 480;
+          if (xSemaphoreTake(devices_mux, pdMS_TO_TICKS(300)) != pdTRUE) {
+            request->send(503, "application/json", "{\"error\":\"Busy\"}");
+            return;
+          }
+          Device &d = devices[idx];
+          if (mins > 0 && !d.status) {
+            d.updateState(true);
+            d.markToggled();
+            deviceStatesDirty = true;
+            if (d.cmnd_topic[0]) mqtt_publish_string(d.cmnd_topic, "ON");
+            if (d.state_topic[0]) mqtt_publish_string(d.state_topic, "ON");
+            if (d.dev_type == DEV_FAN) {
+              int spd = d.brightness > 0 ? d.brightness : 1;
+              d.brightness = spd;
+              char sb[8];
+              snprintf(sb, sizeof(sb), "%d", spd);
+              if (d.dimmer_topic[0]) mqtt_publish_string(d.dimmer_topic, sb);
+            }
+          }
+          set_device_sleep_timer(idx, mins);
+          int rem = get_device_sleep_remaining_sec(idx);
+          bool st = d.status;
+          xSemaphoreGive(devices_mux);
+
+          uiGridRefreshPending = true;
+          char resp[96];
+          snprintf(resp, sizeof(resp), "{\"ok\":true,\"status\":%s,\"sleep_rem_sec\":%d}",
+                   st ? "true" : "false", rem);
           request->send(200, "application/json", resp);
         });
       });

@@ -185,12 +185,14 @@ void btn_toggle_event_cb(lv_event_t *e) {
     else
       toggle_device(idx);
   } else if (code == LV_EVENT_LONG_PRESSED) {
-    // Only dimmers get the brightness modal. Fans and ACs also use the level
-    // channel, but their tiles carry their own inline control.
+    // Dimmers open the brightness + sleep-timer modal; Toggle, Fan, and AC
+    // tiles open the quick Sleep Timer modal on long-press.
     if (devices[idx].dev_type == DEV_DIMMER &&
         (devices[idx].dimmer_topic[0] != '\0' ||
          devices[idx].cmnd_topic[0] != '\0')) {
       build_dimmer_modal(idx);
+    } else {
+      build_sleep_timer_modal(idx);
     }
   }
 }
@@ -1027,6 +1029,11 @@ static void open_scene_mgr_cb(lv_event_t *e) {
   lv_scr_load_anim(ui_ScreenScenes, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, false);
 }
 
+static void open_new_sched_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+  open_schedule_editor(-1);
+}
+
 // One pill in the tab row. Enlarged to 28 px tall for reliable finger hits.
 static void tab_pill(lv_obj_t *row, const char *text, int x, bool active,
                      int view_id) {
@@ -1077,6 +1084,12 @@ static lv_obj_t *build_tabbed_shell(int active_view) {
     lv_obj_t *add_btn = ui_create_pill_btn(row, 36, 28, LV_SYMBOL_PLUS,
                                            lv_color_hex(CLR_HEX_ACCENT),
                                            open_scene_mgr_cb, NULL,
+                                           LV_EVENT_CLICKED);
+    lv_obj_align(add_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+  } else if (active_view == UI_VIEW_SCHEDULE) {
+    lv_obj_t *add_btn = ui_create_pill_btn(row, 36, 28, LV_SYMBOL_PLUS,
+                                           lv_color_hex(CLR_HEX_ACCENT),
+                                           open_new_sched_cb, NULL,
                                            LV_EVENT_CLICKED);
     lv_obj_align(add_btn, LV_ALIGN_RIGHT_MID, 0, 0);
   }
@@ -1585,13 +1598,18 @@ void ui_update_device_status(int index, bool state) {
   // flag says, which is what levelImpliesOff() encodes.
   Device &d = devices[index];
   const int level = d.clampLevel(d.brightness);
-  char stat_buf[40]; // lv_label_set_text() copies, so a local is fine
+  char stat_buf[56]; // lv_label_set_text() copies, so a local is fine
+  char timer_tag[16] = "";
+  int rem_sec = state ? get_device_sleep_remaining_sec(index) : 0;
+  if (rem_sec > 0) {
+    snprintf(timer_tag, sizeof(timer_tag), " \xC2\xB7 %dm", (rem_sec + 59) / 60);
+  }
   if (!state) {
     snprintf(stat_buf, sizeof(stat_buf), "%s%s", L(L_OFF), flag);
   } else {
     switch (d.dev_type) {
     case DEV_DIMMER:
-      snprintf(stat_buf, sizeof(stat_buf), "%s  %d%%%s", L(L_ON), level, flag);
+      snprintf(stat_buf, sizeof(stat_buf), "%s %d%%%s%s", L(L_ON), level, timer_tag, flag);
       break;
     case DEV_FAN:
       if (level == 0)
@@ -1599,14 +1617,14 @@ void ui_update_device_status(int index, bool state) {
       else {
         char sp[24];
         snprintf(sp, sizeof(sp), L(L_SPEED), level);
-        snprintf(stat_buf, sizeof(stat_buf), "%s%s", sp, flag);
+        snprintf(stat_buf, sizeof(stat_buf), "%s%s%s", sp, timer_tag, flag);
       }
       break;
     case DEV_AC:
-      snprintf(stat_buf, sizeof(stat_buf), "%s%s", L(L_COOLING), flag);
+      snprintf(stat_buf, sizeof(stat_buf), "%s%s%s", L(L_COOLING), timer_tag, flag);
       break;
     default:
-      snprintf(stat_buf, sizeof(stat_buf), "%s%s", L(L_ON), flag);
+      snprintf(stat_buf, sizeof(stat_buf), "%s%s%s", L(L_ON), timer_tag, flag);
       break;
     }
   }

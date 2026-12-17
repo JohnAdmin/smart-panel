@@ -115,6 +115,7 @@ void create_scene_tiles(lv_obj_t *parent); // builds scene cards on main screen
 // Schedule Manager — the second tab of the Scenes destination, rendered into
 // a caller-supplied container rather than owning a screen.
 void build_schedule_view(lv_obj_t *parent);
+void open_schedule_editor(int sched_index); // -1 = new, >=0 = edit
 
 // Sub-screen cleanup helpers (free LVGL heap before creating another)
 void cleanup_scene_screen();

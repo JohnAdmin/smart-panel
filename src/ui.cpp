@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "config.h"
 #include "lang.h"
+#include "mqtt_manager.h"
 #include "scene.h"
 #include "ui/ui_helpers.h"
 #include "ui/ui_nav_rail.h"
@@ -66,6 +67,136 @@ static lv_obj_t *s_hdr_rssi = NULL;
 static lv_obj_t *s_lbl_settings_title = NULL;
 static lv_obj_t *s_lbl_btn_save = NULL;
 static lv_obj_t *s_btn_settings_save = NULL;
+
+// Connection status popover (opened by tapping the header Wi-Fi/MQTT status row)
+static lv_obj_t *s_conn_modal = NULL;
+
+static void close_conn_modal() {
+  if (s_conn_modal) {
+    lv_obj_del(s_conn_modal);
+    s_conn_modal = NULL;
+  }
+}
+
+static void show_conn_modal_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+  close_conn_modal();
+
+  s_conn_modal = lv_obj_create(lv_layer_top());
+  lv_obj_set_size(s_conn_modal, SCREEN_WIDTH, SCREEN_HEIGHT);
+  lv_obj_set_style_bg_color(s_conn_modal, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(s_conn_modal, LV_OPA_70, 0);
+  lv_obj_set_style_border_width(s_conn_modal, 0, 0);
+  lv_obj_set_style_radius(s_conn_modal, 0, 0);
+  lv_obj_set_style_pad_all(s_conn_modal, 0, 0);
+  lv_obj_clear_flag(s_conn_modal, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(
+      s_conn_modal,
+      [](lv_event_t *ev) {
+        if (lv_event_get_code(ev) == LV_EVENT_CLICKED) close_conn_modal();
+      },
+      LV_EVENT_CLICKED, NULL);
+
+  const int cw = 356, ch = 228;
+  lv_obj_t *card = lv_obj_create(s_conn_modal);
+  lv_obj_set_size(card, cw, ch);
+  lv_obj_center(card);
+  lv_obj_set_style_bg_color(card, lv_color_hex(CLR_HEX_SURFACE_1), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+  lv_obj_set_style_border_width(card, 1, 0);
+  lv_obj_set_style_radius(card, UI_CARD_RADIUS, 0);
+  lv_obj_set_style_shadow_color(card, lv_color_black(), 0);
+  lv_obj_set_style_shadow_width(card, 36, 0);
+  lv_obj_set_style_shadow_opa(card, LV_OPA_60, 0);
+  lv_obj_set_style_pad_all(card, 16, 0);
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+
+  lv_obj_t *title = lv_label_create(card);
+  lv_label_set_text(title, L(L_CONNECTION));
+  lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+  lv_obj_set_style_text_color(title, lv_color_hex(CLR_HEX_TEXT_HI), 0);
+  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 2);
+
+  lv_obj_t *btn_x = ui_create_pill_btn(
+      card, 32, 28, LV_SYMBOL_CLOSE, lv_color_hex(CLR_HEX_TEXT_MID),
+      [](lv_event_t *ev) {
+        if (lv_event_get_code(ev) == LV_EVENT_CLICKED) close_conn_modal();
+      },
+      NULL, LV_EVENT_CLICKED);
+  lv_obj_align(btn_x, LV_ALIGN_TOP_RIGHT, 0, -2);
+
+  auto info_line = [&](int y, const char *k, const char *v, uint32_t dot_hex) {
+    lv_obj_t *dot = ui_create_dot(card, 7, lv_color_hex(dot_hex));
+    lv_obj_align(dot, LV_ALIGN_TOP_LEFT, 0, y + 4);
+    lv_obj_t *lk = lv_label_create(card);
+    lv_label_set_text(lk, k);
+    lv_obj_set_style_text_font(lk, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(lk, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
+    lv_obj_align(lk, LV_ALIGN_TOP_LEFT, 14, y);
+    lv_obj_t *lv = lv_label_create(card);
+    lv_label_set_text(lv, v);
+    lv_obj_set_style_text_font(lv, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(lv, lv_color_hex(CLR_HEX_TEXT_HI), 0);
+    lv_label_set_long_mode(lv, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(lv, 210);
+    lv_obj_set_style_text_align(lv, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(lv, LV_ALIGN_TOP_RIGHT, 0, y);
+  };
+
+  char buf[64];
+  if (isWifiConnected) {
+    snprintf(buf, sizeof(buf), "%s (%d dBm)", WiFi.localIP().toString().c_str(), wifiRssi);
+    info_line(40, "Wi-Fi", buf, CLR_HEX_OK);
+  } else {
+    info_line(40, "Wi-Fi", L(L_DISCONNECTED), CLR_HEX_DANGER);
+  }
+
+  snprintf(buf, sizeof(buf), "%s:%d", mqtt_server_ip.c_str(), mqtt_port);
+  info_line(66, "MQTT", isMqttConnected ? buf : L(L_DISCONNECTED),
+            isMqttConnected ? CLR_HEX_OK : CLR_HEX_DANGER);
+
+  if (nightModeEnabled) {
+    snprintf(buf, sizeof(buf), "%02d:00-%02d:00 %s", nightStartHour, nightEndHour,
+             is_night_mode_active() ? "(Active)" : "");
+    info_line(92, L(L_NIGHT_MODE), buf,
+              is_night_mode_active() ? CLR_HEX_ACCENT : CLR_HEX_TEXT_LOW);
+  } else {
+    info_line(92, L(L_NIGHT_MODE), L(L_OFF), CLR_HEX_TEXT_LOW);
+  }
+
+  int tcnt = count_active_sleep_timers();
+  snprintf(buf, sizeof(buf), "%d", tcnt);
+  info_line(118, L(L_SLEEP_TIMER), buf,
+            tcnt > 0 ? CLR_HEX_ACCENT : CLR_HEX_TEXT_LOW);
+
+  // Actions: Sync MQTT + Settings
+  lv_obj_t *btn_sync = ui_create_accent_btn(
+      card, 148, 34, "",
+      [](lv_event_t *ev) {
+        if (lv_event_get_code(ev) != LV_EVENT_CLICKED) return;
+        request_network_state_sync();
+        close_conn_modal();
+        ui_show_toast(L(L_SYNC_MQTT));
+      },
+      NULL, LV_EVENT_CLICKED);
+  lv_obj_align(btn_sync, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_label_set_text_fmt(lv_obj_get_child(btn_sync, 0), LV_SYMBOL_REFRESH " %s",
+                        L(L_SYNC_MQTT));
+
+  lv_obj_t *btn_set = ui_create_pill_btn(
+      card, 148, 34, L(L_SETTINGS), lv_color_hex(CLR_HEX_TEXT_HI),
+      [](lv_event_t *ev) {
+        if (lv_event_get_code(ev) != LV_EVENT_CLICKED) return;
+        close_conn_modal();
+        ui_nav_rail_set_active(UI_NAV_SETTINGS);
+        build_settings_screen();
+        lv_scr_load_anim(ui_ScreenSettings, LV_SCR_LOAD_ANIM_FADE_ON, 250, 0, false);
+      },
+      NULL, LV_EVENT_CLICKED);
+  lv_obj_align(btn_set, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
 
 void ui_set_settings_save_visible(bool visible) {
   if (!s_btn_settings_save) return;
@@ -152,6 +283,8 @@ void ui_init() {
   lv_obj_set_style_pad_all(hdr_right, 0, 0);
   lv_obj_set_style_pad_column(hdr_right, 7, 0);
   lv_obj_clear_flag(hdr_right, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(hdr_right, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(hdr_right, show_conn_modal_cb, LV_EVENT_CLICKED, NULL);
   lv_obj_set_flex_flow(hdr_right, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(hdr_right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
                         LV_FLEX_ALIGN_CENTER);

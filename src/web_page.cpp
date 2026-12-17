@@ -355,6 +355,33 @@ const char index_html[] PROGMEM = R"rawliteral(
                                 <input type="checkbox" id="haptic_enabled" onchange="markDirty()" checked class="h-4 w-4 accent-blue-500 cursor-pointer">
                             </div>
                         </div>
+                        <div class="bg-slate-900/40 border border-slate-700/80 rounded-lg p-4 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <label for="night_mode" class="text-sm font-medium text-slate-200 cursor-pointer">Night Mode (Auto-Dim)</label>
+                                    <p class="text-[11px] text-slate-500">Automatically dim panel brightness during sleeping hours.</p>
+                                </div>
+                                <input type="checkbox" id="night_mode" onchange="markDirty()" class="h-4 w-4 accent-blue-500 cursor-pointer">
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label for="night_start" class="block text-xs text-slate-400 mb-1">Start Hour</label>
+                                    <select id="night_start" onchange="markDirty()" class="w-full bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 appearance-none cursor-pointer">
+                                        <option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22" selected>22:00</option><option value="23">23:00</option><option value="0">00:00</option><option value="1">01:00</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="night_end" class="block text-xs text-slate-400 mb-1">End Hour</label>
+                                    <select id="night_end" onchange="markDirty()" class="w-full bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 appearance-none cursor-pointer">
+                                        <option value="4">04:00</option><option value="5">05:00</option><option value="6" selected>06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="night_brightness" class="block text-xs text-slate-400 mb-1">Night Level: <span id="night-br-display" class="text-primary font-mono">10%</span></label>
+                                    <input type="range" id="night_brightness" min="10" max="150" step="5" value="25" oninput="updateNightBrDisplay(this.value); markDirty()" class="w-full accent-indigo-500 mt-1.5">
+                                </div>
+                            </div>
+                        </div>
                         <input type="hidden" id="theme_dark" value="true">
                     </div>
 
@@ -972,6 +999,11 @@ const char index_html[] PROGMEM = R"rawliteral(
         const el = document.getElementById('brightness-display');
         if (el) el.innerText = pct + '%';
     }
+    function updateNightBrDisplay(val) {
+        const pct = Math.round((parseInt(val) / 255) * 100);
+        const el = document.getElementById('night-br-display');
+        if (el) el.innerText = pct + '%';
+    }
 
     window.addEventListener('beforeunload', (e) => {
         if (isDirty) {
@@ -1045,6 +1077,17 @@ const char index_html[] PROGMEM = R"rawliteral(
             }
             if (document.getElementById('haptic_enabled'))
                 document.getElementById('haptic_enabled').checked = data.haptic !== undefined ? !!data.haptic : true;
+            if (document.getElementById('night_mode'))
+                document.getElementById('night_mode').checked = !!data.night_mode;
+            if (document.getElementById('night_start') && data.night_start !== undefined)
+                document.getElementById('night_start').value = String(data.night_start);
+            if (document.getElementById('night_end') && data.night_end !== undefined)
+                document.getElementById('night_end').value = String(data.night_end);
+            if (document.getElementById('night_brightness')) {
+                const nb = data.night_brightness !== undefined ? data.night_brightness : 25;
+                document.getElementById('night_brightness').value = nb;
+                updateNightBrDisplay(nb);
+            }
             if (document.getElementById('ss_style'))
                 document.getElementById('ss_style').value = data.ss_style !== undefined ? String(data.ss_style) : '0';
             document.getElementById('time_24h').value = data.time_24h !== undefined ? data.time_24h.toString() : 'true';
@@ -1383,6 +1426,29 @@ const char index_html[] PROGMEM = R"rawliteral(
         }
     }
 
+    async function setDeviceTimer(index, mins) {
+        try {
+            const r = await fetch('/api/device/timer', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ index, minutes: parseInt(mins) || 0 })
+            });
+            if (r.ok) {
+                const d = await r.json();
+                devices[index].status = !!d.status;
+                devices[index].sleep_rem_sec = d.sleep_rem_sec || 0;
+                renderDevices();
+                showToast(mins > 0
+                    ? ((devices[index].name || 'Device') + ' auto-off in ' + mins + 'm')
+                    : ('Sleep timer cancelled for ' + (devices[index].name || 'Device')));
+            } else {
+                showToast('Save new devices before setting timer.', true);
+            }
+        } catch (e) {
+            showToast('Network error setting timer.', true);
+        }
+    }
+
     function renderDevices() {
         const list = document.getElementById('devices-list');
         document.getElementById('device-count').innerText = `Devices: ${devices.length}`;
@@ -1475,7 +1541,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                                 type="text" maxlength="63" value="${escHtml(dev.dimmer_topic || '')}" onchange="updateDevice(${index}, 'dimmer_topic', this.value)" placeholder="Optional: homebridge/name/dim">
                         </div>
 
-                        <div class="pt-1">
+                        <div class="pt-1 flex items-center justify-between gap-2 flex-wrap">
                             <label class="flex items-center gap-3 cursor-pointer group">
                                 <div class="relative">
                                     <input type="checkbox" ${dev.is_favorite ? 'checked' : ''} onchange="updateDevice(${index}, 'is_favorite', this.checked)" class="sr-only peer">
@@ -1485,9 +1551,20 @@ const char index_html[] PROGMEM = R"rawliteral(
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 ${dev.is_favorite ? 'text-amber-400 fill-amber-400' : 'text-slate-500'}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
                                     </svg>
-                                    Favorite on Home Screen
+                                    Favorite
                                 </span>
                             </label>
+                            ${!isPanelStatus ? `<div class="flex items-center gap-1.5">
+                                <span class="text-[11px] ${dev.sleep_rem_sec > 0 ? 'text-amber-300 font-semibold' : 'text-slate-500'}">${dev.sleep_rem_sec > 0 ? ('⏱ ' + Math.ceil(dev.sleep_rem_sec / 60) + 'm') : '⏱ Timer'}</span>
+                                <select onchange="if(this.value!==''){setDeviceTimer(${index}, this.value); this.value='';}" class="bg-slate-800 border border-slate-700 rounded-md px-2 py-1 text-[11px] text-slate-300 cursor-pointer" style="padding-right:1.8rem;">
+                                    <option value="">Set...</option>
+                                    <option value="15">15 min</option>
+                                    <option value="30">30 min</option>
+                                    <option value="60">60 min</option>
+                                    <option value="120">2 hr</option>
+                                    ${dev.sleep_rem_sec > 0 ? '<option value="0">Cancel Timer</option>' : ''}
+                                </select>
+                            </div>` : ''}
                         </div>
                     </div>
                 </div>`;
@@ -1615,6 +1692,10 @@ const char index_html[] PROGMEM = R"rawliteral(
             home_layout: parseInt(document.getElementById('home_layout').value) || 0,
             brightness: parseInt(document.getElementById('brightness').value) || 255,
             haptic: document.getElementById('haptic_enabled').checked,
+            night_mode: document.getElementById('night_mode').checked,
+            night_start: parseInt(document.getElementById('night_start').value),
+            night_end: parseInt(document.getElementById('night_end').value),
+            night_brightness: parseInt(document.getElementById('night_brightness').value) || 25,
             ss_style: parseInt(document.getElementById('ss_style').value) || 0,
             ss_timeout: parseInt(document.getElementById('ss_timeout').value) || 0,
             time_24h: document.getElementById('time_24h').value === 'true',
@@ -2524,6 +2605,7 @@ const char index_html[] PROGMEM = R"rawliteral(
         'Home Layout': 'home_layout',
         'Tile Size': 'tile_size',
         'Touch Haptic Feedback': 'haptic',
+        'Night Mode (Auto-Dim)': 'night_mode',
         'Web Portal Authentication': 'web_auth',
         'Wallpaper & Screensaver': 'web_wallpaper',
         'Screensaver Settings': 'screensaver',

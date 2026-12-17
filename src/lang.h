@@ -65,6 +65,9 @@ enum LangKey : uint8_t {
   L_RESET_PASS,
   L_LANGUAGE,
   L_HAPTIC,
+  L_NIGHT_MODE,
+  L_CONNECTION,
+  L_SYNC_MQTT,
   L_DISPLAY,
   L_SYSTEM,
   L_MANAGE,
@@ -110,6 +113,9 @@ enum LangKey : uint8_t {
   // --- Dimmer ---
   L_BRIGHTNESS_CTRL,
   L_TAP_OUTSIDE_CLOSE,
+  L_SLEEP_TIMER,
+  L_AUTO_OFF_IN,
+  L_CANCEL_TIMER,
 
   // --- Scenes ---
   L_SCENES,
@@ -129,6 +135,8 @@ enum LangKey : uint8_t {
 
   // --- Schedules ---
   L_SCHEDULES,
+  L_NEW_SCHEDULE,
+  L_EDIT_SCHEDULE,
   L_SCHED,
   L_NO_SCHEDULES,
   L_EVERY_DAY,

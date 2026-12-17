@@ -93,6 +93,10 @@ String web_user = DEFAULT_WEB_USER;
 String web_pass = DEFAULT_WEB_PASS;
 
 int displayBrightness = 255;
+bool nightModeEnabled = false;
+int nightStartHour = 22;
+int nightEndHour = 6;
+int nightBrightness = 25;
 
 // Timers for network_loop
 unsigned long lastWifiCheck = 0;
@@ -262,6 +266,10 @@ void loadSettings() {
   strncpy(currentLang, lang.c_str(), sizeof(currentLang) - 1);
   currentLang[sizeof(currentLang) - 1] = '\0';
   hapticEnabled = preferences.getBool("haptic", true);
+  nightModeEnabled = preferences.getBool("night_en", false);
+  nightStartHour = constrain(preferences.getInt("night_start", 22), 0, 23);
+  nightEndHour = constrain(preferences.getInt("night_end", 6), 0, 23);
+  nightBrightness = constrain(preferences.getInt("night_br", 25), 10, 255);
   preferences.end();
 
   // Load stock ticker config (separate NVS keys, same namespace)

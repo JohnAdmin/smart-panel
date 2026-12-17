@@ -74,6 +74,9 @@ static const char *defaults[LANG_KEY_COUNT] = {
   [L_RESET_PASS]    = "Reset Pass",
   [L_LANGUAGE]      = "Language",
   [L_HAPTIC]        = "Haptic",
+  [L_NIGHT_MODE]    = "Night Mode",
+  [L_CONNECTION]    = "Connection",
+  [L_SYNC_MQTT]     = "Sync MQTT",
   [L_DISPLAY]       = "Display",
   [L_SYSTEM]        = "System",
   [L_MANAGE]        = "Manage",
@@ -121,6 +124,9 @@ static const char *defaults[LANG_KEY_COUNT] = {
   // --- Dimmer ---
   [L_BRIGHTNESS_CTRL] = "Brightness Control",
   [L_TAP_OUTSIDE_CLOSE] = "Tap outside to close",
+  [L_SLEEP_TIMER]   = "Sleep Timer",
+  [L_AUTO_OFF_IN]   = "Auto-off in %dm",
+  [L_CANCEL_TIMER]  = "Cancel Timer",
 
   // --- Scenes ---
   [L_SCENES]        = "Scenes",
@@ -141,6 +147,8 @@ static const char *defaults[LANG_KEY_COUNT] = {
 
   // --- Schedules ---
   [L_SCHEDULES]     = "Schedules",
+  [L_NEW_SCHEDULE]  = "New Schedule",
+  [L_EDIT_SCHEDULE] = "Edit Schedule",
   [L_SCHED]         = "Sched",
   [L_NO_SCHEDULES]  = "No schedules.\nUse Web Portal to add schedules.",
   [L_EVERY_DAY]     = "Every day",
@@ -258,7 +266,9 @@ static const char *key_names[LANG_KEY_COUNT] = {
   [L_SCREEN_OFF]="screen_off", [L_SCREEN_TIMEOUT]="screen_timeout",
   [L_1_MIN]="1_min", [L_2_MIN]="2_min", [L_5_MIN]="5_min",
   [L_NEVER]="never", [L_RESET_PASS]="reset_pass", [L_LANGUAGE]="language",
-  [L_HAPTIC]="haptic", [L_DISPLAY]="display", [L_SYSTEM]="system",
+  [L_HAPTIC]="haptic", [L_NIGHT_MODE]="night_mode",
+  [L_CONNECTION]="connection", [L_SYNC_MQTT]="sync_mqtt",
+  [L_DISPLAY]="display", [L_SYSTEM]="system",
   [L_MANAGE]="manage", [L_HOME_LAYOUT]="home_layout", [L_TILE_SIZE]="tile_size",
   [L_LAYOUT_GRID]="layout_grid", [L_LAYOUT_LIST]="layout_list",
   [L_WALLPAPER]="wallpaper",
@@ -284,6 +294,8 @@ static const char *key_names[LANG_KEY_COUNT] = {
 
   [L_BRIGHTNESS_CTRL]="brightness_ctrl",
   [L_TAP_OUTSIDE_CLOSE]="tap_outside_close",
+  [L_SLEEP_TIMER]="sleep_timer", [L_AUTO_OFF_IN]="auto_off_in",
+  [L_CANCEL_TIMER]="cancel_timer",
 
   [L_SCENES]="scenes", [L_NEW_SCENE]="new_scene",
   [L_EDIT_SCENE]="edit_scene", [L_NO_SCENES]="no_scenes",
@@ -293,7 +305,8 @@ static const char *key_names[LANG_KEY_COUNT] = {
   [L_TOPIC]="topic", [L_PAYLOAD]="payload",
   [L_ACTION]="action", [L_TAP_TO_RUN]="tap_to_run",
 
-  [L_SCHEDULES]="schedules", [L_SCHED]="sched",
+  [L_SCHEDULES]="schedules", [L_NEW_SCHEDULE]="new_schedule",
+  [L_EDIT_SCHEDULE]="edit_schedule", [L_SCHED]="sched",
   [L_NO_SCHEDULES]="no_schedules",
   [L_EVERY_DAY]="every_day", [L_UNKNOWN]="unknown",
   [L_DAY_SU]="day_su", [L_DAY_MO]="day_mo", [L_DAY_TU]="day_tu",

@@ -116,6 +116,20 @@ extern int wifiRssi;       // WiFi signal strength in dBm (updated periodically)
 extern char currentLang[8]; // language code: "en", "th", etc.
 extern bool hapticEnabled;  // haptic feedback on/off (persisted in NVS)
 
+// --- Night Mode (scheduled auto-dim) ---
+extern bool nightModeEnabled;
+extern int nightStartHour;   // 0-23, default 22
+extern int nightEndHour;     // 0-23, default 6
+extern int nightBrightness;  // 10-255, default 25
+bool is_night_mode_active();
+int  get_effective_brightness();
+
+// --- Sleep Timers (per-device countdown auto-off) ---
+extern unsigned long deviceSleepDeadline[MAX_DEVICES];
+void set_device_sleep_timer(int index, int minutes);
+int  get_device_sleep_remaining_sec(int index);
+int  count_active_sleep_timers();
+
 // --- Network loop timers (defined in wifi_manager.cpp) ---
 extern unsigned long lastTimeUpdate; // drives 1-second UI clock in main.cpp
 extern unsigned long lastWeatherUpdate;

@@ -1010,6 +1010,7 @@ void build_screensaver() {
 
 void show_screensaver() {
   hide_dimmer_modal();
+  hide_sleep_timer_modal();
   screensaverActive = true;
   last_ss_activation_ms = millis();
   // Style 2 ("Screen Off") shuts off the backlight completely; other styles
@@ -1017,7 +1018,8 @@ void show_screensaver() {
   if (screensaverStyle == 2) {
     hal_lcd_set_brightness(0);
   } else {
-    int dim = displayBrightness < 80 ? displayBrightness : 80;
+    int eff = get_effective_brightness();
+    int dim = eff < 80 ? eff : 80;
     if (dim < 10) dim = 10;
     hal_lcd_set_brightness(dim);
   }

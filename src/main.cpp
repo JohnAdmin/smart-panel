@@ -282,6 +282,56 @@ volatile bool uiLangRefreshPending = false;
 volatile bool mqttRoomSubPending = false;
 volatile bool uiToastPending = false;
 char uiToastMsg[64] = "";
+unsigned long deviceSleepDeadline[MAX_DEVICES] = {0};
+
+bool is_night_mode_active() {
+  if (!nightModeEnabled) return false;
+  time_t now_ts;
+  time(&now_ts);
+  struct tm ti;
+  localtime_r(&now_ts, &ti);
+  if (ti.tm_year < 100) return false; // NTP not synced yet
+  int h = ti.tm_hour;
+  if (nightStartHour == nightEndHour) return false;
+  if (nightStartHour < nightEndHour)
+    return (h >= nightStartHour && h < nightEndHour);
+  return (h >= nightStartHour || h < nightEndHour); // wraps past midnight
+}
+
+int get_effective_brightness() {
+  int b = is_night_mode_active() ? nightBrightness : displayBrightness;
+  if (b < 10) b = 10;
+  if (b > 255) b = 255;
+  return b;
+}
+
+void set_device_sleep_timer(int index, int minutes) {
+  if (index < 0 || index >= MAX_DEVICES) return;
+  if (minutes <= 0) {
+    deviceSleepDeadline[index] = 0;
+  } else {
+    unsigned long dl = millis() + (unsigned long)minutes * 60000UL;
+    if (dl == 0) dl = 1; // 0 is sentinel for "no timer"
+    deviceSleepDeadline[index] = dl;
+  }
+}
+
+int get_device_sleep_remaining_sec(int index) {
+  if (index < 0 || index >= MAX_DEVICES) return 0;
+  unsigned long dl = deviceSleepDeadline[index];
+  if (dl == 0) return 0;
+  long diff = (long)(dl - millis());
+  if (diff <= 0) return 0;
+  return (int)((diff + 999) / 1000);
+}
+
+int count_active_sleep_timers() {
+  int cnt = 0;
+  for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
+    if (deviceSleepDeadline[i] != 0) cnt++;
+  }
+  return cnt;
+}
 
 // Network Task (Core 0)
 void network_task(void *pvParameters) {
@@ -502,10 +552,48 @@ void loop() {
       strftime(currentDate, sizeof(currentDate), "%a, %d %b %Y", &timeinfo);
     }
 
-    // Always update time/wifi/mqtt indicator in the header, and run schedule
-    // checks under lvgl_mux because executeScene() calls ui_show_toast().
+    // Always update time/wifi/mqtt indicator in the header, and run schedule /
+    // sleep-timer / night-mode checks under lvgl_mux.
     if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(20)) == pdTRUE) {
       checkSchedules();
+
+      // Night Mode transition check (auto-dim at night, restore in morning)
+      static bool s_prev_night = false;
+      bool night_now = is_night_mode_active();
+      if (night_now != s_prev_night) {
+        s_prev_night = night_now;
+        if (!screensaverActive) {
+          hal_lcd_set_brightness(get_effective_brightness());
+        } else if (screensaverStyle != 2) {
+          int eff = get_effective_brightness();
+          hal_lcd_set_brightness(eff < 80 ? eff : 80);
+        }
+      }
+
+      // Sleep Timers check (auto-off when countdown expires; refresh tile mins)
+      static uint8_t s_timer_tick = 0;
+      s_timer_tick++;
+      for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
+        if (deviceSleepDeadline[i] == 0) continue;
+        if (!devices[i].status) {
+          deviceSleepDeadline[i] = 0;
+          ui_update_device_status(i, false);
+          continue;
+        }
+        if ((long)(millis() - deviceSleepDeadline[i]) >= 0) {
+          deviceSleepDeadline[i] = 0;
+          if (devices[i].dev_type == DEV_FAN)
+            set_device_level(i, 0);
+          else
+            toggle_device(i);
+          char tbuf[64];
+          snprintf(tbuf, sizeof(tbuf), "%s %s", devices[i].name, L(L_OFF));
+          ui_show_toast(tbuf);
+        } else if ((s_timer_tick % 10) == 0) {
+          ui_update_device_status(i, devices[i].status);
+        }
+      }
+
       ui_update_header();
 
       // Update active screens
@@ -518,13 +606,10 @@ void loop() {
     }
   }
 
-  // Restore user brightness when screensaver dismissed
+  // Restore effective brightness (respecting Night Mode) on wake
   static bool wasSS = false;
   if (wasSS && !screensaverActive) {
-    int b = displayBrightness;
-    if (b < 10) b = 10;
-    if (b > 255) b = 255;
-    hal_lcd_set_brightness(b);
+    hal_lcd_set_brightness(get_effective_brightness());
     request_network_state_sync(); // Let the network task do MQTT resubscribe work
     wasSS = false;
   }
