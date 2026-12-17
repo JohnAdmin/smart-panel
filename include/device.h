@@ -10,6 +10,7 @@ enum DevType : uint8_t {
   DEV_DIMMER,     // 0-100 brightness
   DEV_FAN,        // speed 0-3, where 0 also means off
   DEV_AC,         // setpoint 18-30 °C
+  DEV_SHUTTER,    // 0-100 position + OPEN/STOP/CLOSE
   DEV_TYPE_COUNT
 };
 
@@ -62,7 +63,8 @@ struct Device {
   // ── The numeric channel, per type ───────────────────────
   // Only these three carry a level; a plain toggle has nothing to send.
   bool hasLevel() const {
-    return dev_type == DEV_DIMMER || dev_type == DEV_FAN || dev_type == DEV_AC;
+    return dev_type == DEV_DIMMER || dev_type == DEV_FAN ||
+           dev_type == DEV_AC || dev_type == DEV_SHUTTER;
   }
   int levelMin() const { return dev_type == DEV_AC ? 18 : 0; }
   int levelMax() const {
@@ -83,7 +85,7 @@ struct Device {
     return dev_type != DEV_AC && v > 0;
   }
   bool levelImpliesOff(int v) const {
-    return dev_type == DEV_FAN && v == 0;
+    return (dev_type == DEV_FAN || dev_type == DEV_SHUTTER) && v == 0;
   }
 
   // True when this entry mirrors the panel's own availability topic. It exists

@@ -73,6 +73,17 @@ int screensaverStyle = 0; // 0=Flip Clock, 1=Minimal, 2=Screen Off, 3=Weather
 unsigned long screensaverTimeoutMs = 120000; // default 2 minutes
 volatile bool webActivityDetected = false;
 
+// --- Guest Wi-Fi QR, MQTT Notifications, Remote Cmds, Home Power ---
+String guest_wifi_ssid = "";
+String guest_wifi_pass = "";
+PanelNotification panelNotify = {"", "", 0, 0, false, false, false};
+volatile bool remoteCmdWake = false;
+volatile bool remoteCmdSleep = false;
+volatile int  remoteCmdBrightness = -1;
+volatile int  remoteCmdScene = -1;
+HomePower homePower = {};
+HomeEnv   homeEnv   = {};
+
 char panelTitle[64] = "Hero Home Panel";
 bool themeDark = true;
 bool useLargeTiles = false;
@@ -270,6 +281,8 @@ void loadSettings() {
   nightStartHour = constrain(preferences.getInt("night_start", 22), 0, 23);
   nightEndHour = constrain(preferences.getInt("night_end", 6), 0, 23);
   nightBrightness = constrain(preferences.getInt("night_br", 25), 10, 255);
+  guest_wifi_ssid = preferences.getString("guest_ssid", "");
+  guest_wifi_pass = decrypt_password(preferences.getString("guest_pass", ""));
   preferences.end();
 
   // Load stock ticker config (separate NVS keys, same namespace)

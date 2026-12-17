@@ -18,6 +18,7 @@ struct RailReg {
   lv_obj_t *logo_lbl;
   lv_obj_t *btn[UI_NAV_COUNT];
   lv_obj_t *lbl[UI_NAV_COUNT];
+  lv_obj_t *ind[UI_NAV_COUNT];
 };
 static RailReg s_rails[UI_RAIL_MAX] = {};
 
@@ -41,11 +42,15 @@ static RailReg *rail_register(lv_obj_t *rail) {
 }
 
 // Repaints one button for the current selection.
-static void rail_paint_btn(lv_obj_t *btn, lv_obj_t *lbl, bool active) {
+static void rail_paint_btn(lv_obj_t *btn, lv_obj_t *lbl, lv_obj_t *ind, bool active) {
   if (!btn || !lbl) return;
-  lv_obj_set_style_bg_opa(btn, active ? (lv_opa_t)31 : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_bg_opa(btn, active ? (lv_opa_t)36 : LV_OPA_TRANSP, 0);
   lv_obj_set_style_text_color(
       lbl, lv_color_hex(active ? CLR_HEX_ACCENT : CLR_HEX_TEXT_LOW), 0);
+  if (ind) {
+    if (active) lv_obj_clear_flag(ind, LV_OBJ_FLAG_HIDDEN);
+    else        lv_obj_add_flag(ind, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 // First visible character of the panel name, as a NUL-terminated UTF-8 string.
@@ -144,6 +149,7 @@ lv_obj_t *ui_nav_rail_create(lv_obj_t *screen, UiNavDest active) {
   lv_obj_clear_flag(rail, LV_OBJ_FLAG_SCROLLABLE);
 
   // Logo — 28×28 accent square carrying the panel name's first letter.
+  // Tapping the logo returns straight to Home from any screen.
   lv_obj_t *logo = lv_obj_create(rail);
   lv_obj_set_size(logo, 28, 28);
   lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 10);
@@ -154,6 +160,9 @@ lv_obj_t *ui_nav_rail_create(lv_obj_t *screen, UiNavDest active) {
   lv_obj_set_style_radius(logo, 8, 0);
   lv_obj_set_style_pad_all(logo, 0, 0);
   lv_obj_clear_flag(logo, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(logo, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(logo, nav_btn_cb, LV_EVENT_CLICKED,
+                      (void *)(intptr_t)UI_NAV_HOME);
 
   char mono[8];
   panel_monogram(mono, sizeof(mono));
@@ -177,13 +186,24 @@ lv_obj_t *ui_nav_rail_create(lv_obj_t *screen, UiNavDest active) {
   glyphs[UI_NAV_SENSORS] = getIconSymbol(ICON_THERMOSTAT);
   for (int i = 0; i < UI_NAV_COUNT; i++) {
     lv_obj_t *lbl = NULL;
-    lv_obj_t *btn = rail_btn(rail, glyphs[i], 48 + i * 42,
+    const int y = 48 + i * 42;
+    lv_obj_t *btn = rail_btn(rail, glyphs[i], y,
                              active == (UiNavDest)i, nav_btn_cb,
                              (void *)(intptr_t)i,
                              i == UI_NAV_SENSORS ? &material_icons_font
                                                  : &lv_font_montserrat_18,
                              &lbl);
-    if (reg) { reg->btn[i] = btn; reg->lbl[i] = lbl; }
+    // Crisp 3x20 amber active pill indicator on the left edge of the rail
+    lv_obj_t *ind = lv_obj_create(rail);
+    lv_obj_remove_style_all(ind);
+    lv_obj_set_size(ind, 3, 20);
+    lv_obj_set_pos(ind, 0, y + 9);
+    lv_obj_set_style_bg_color(ind, lv_color_hex(CLR_HEX_ACCENT), 0);
+    lv_obj_set_style_bg_opa(ind, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(ind, 2, 0);
+    lv_obj_clear_flag(ind, LV_OBJ_FLAG_CLICKABLE);
+    if (active != (UiNavDest)i) lv_obj_add_flag(ind, LV_OBJ_FLAG_HIDDEN);
+    if (reg) { reg->btn[i] = btn; reg->lbl[i] = lbl; reg->ind[i] = ind; }
   }
 
   // Screensaver — an action, parked at the far end of the rail so it never
@@ -205,7 +225,8 @@ void ui_nav_rail_set_active(UiNavDest dest) {
   for (int r = 0; r < UI_RAIL_MAX; r++) {
     if (!s_rails[r].rail) continue;
     for (int i = 0; i < UI_NAV_COUNT; i++)
-      rail_paint_btn(s_rails[r].btn[i], s_rails[r].lbl[i], i == (int)dest);
+      rail_paint_btn(s_rails[r].btn[i], s_rails[r].lbl[i], s_rails[r].ind[i],
+                     i == (int)dest);
   }
 }
 

@@ -155,6 +155,94 @@ void log_mem(const char *tag);
 extern volatile bool otaActive;
 extern volatile int  otaProgressPct;
 
+// --- Guest Wi-Fi QR (persisted in NVS, optional) ---
+extern String guest_wifi_ssid;
+extern String guest_wifi_pass;
+
+// --- MQTT Live Notification (sc01/notify, NSPanel-inspired) ---
+struct PanelNotification {
+  char title[48];
+  char text[128];
+  uint8_t level;       // 0=info, 1=ok, 2=warn, 3=alert
+  uint32_t expiresAt;  // millis(), 0 = stay until dismissed
+  bool active;
+  bool wake;
+  volatile bool dirty; // written on Core 0, consumed on Core 1
+};
+extern PanelNotification panelNotify;
+
+// --- MQTT Remote Commands (sc01/cmd, written on Core 0, consumed on Core 1) ---
+extern volatile bool remoteCmdWake;
+extern volatile bool remoteCmdSleep;
+extern volatile int  remoteCmdBrightness; // -1 = none, 10..255 = apply
+extern volatile int  remoteCmdScene;      // -1 = none, 0..MAX_SCENES-1 = run
+
+// --- Sparkline Ring Buffer (36 samples per metric, ~146 B RAM each) ---
+#define SPARK_HISTORY_LEN 36
+struct SparkHistory {
+  float pts[SPARK_HISTORY_LEN];
+  uint8_t count;
+  uint8_t head;
+  void push(float v) {
+    pts[head] = v;
+    head = (head + 1) % SPARK_HISTORY_LEN;
+    if (count < SPARK_HISTORY_LEN) count++;
+  }
+  float at(uint8_t idx) const {
+    if (count == 0) return 0.0f;
+    uint8_t start = (count < SPARK_HISTORY_LEN) ? 0 : head;
+    return pts[(start + idx) % SPARK_HISTORY_LEN];
+  }
+};
+
+// --- MQTT Live Home Power Telemetry (sc01/power, NSPanel cardPower + Sparklines) ---
+struct HomePower {
+  float homeW;
+  float currentA;
+  float voltageV;
+  float energyDayKwh;
+  float energyMonthKwh;
+  float solarW;
+  float gridW;
+  int batteryPct;      // -1 = not reported
+  bool valid;
+  bool hasCurrent;
+  bool hasVoltage;
+  bool hasEnergyDay;
+  bool hasEnergyMonth;
+  bool hasSolar;
+  bool hasGrid;
+  unsigned long updatedAt;
+  volatile bool dirty; // written on Core 0, consumed on Core 1
+  SparkHistory histPower;
+  SparkHistory histCurrent;
+  SparkHistory histVoltage;
+  SparkHistory histEnergy;
+};
+extern HomePower homePower;
+
+// --- MQTT Live Home Environment Telemetry (sc01/env, CO2/Temp/Hum Sparklines) ---
+struct HomeEnv {
+  float co2Ppm;
+  float tempC;
+  float humPct;
+  float temp2C;
+  float hum2Pct;
+  bool valid;
+  bool hasCo2;
+  bool hasTemp;
+  bool hasHum;
+  bool hasTemp2;
+  bool hasHum2;
+  unsigned long updatedAt;
+  volatile bool dirty; // written on Core 0, consumed on Core 1
+  SparkHistory histCo2;
+  SparkHistory histTemp;
+  SparkHistory histHum;
+  SparkHistory histTemp2;
+};
+extern HomeEnv homeEnv;
+
 // --- OTA Reboot Flag ---
 extern bool pending_ota_reboot;
 extern unsigned long ota_reboot_time;

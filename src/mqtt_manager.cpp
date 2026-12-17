@@ -2,6 +2,7 @@
 #include "ui.h"
 #include "ui/ui_dimmer_modal.h"
 #include "ui/ui_screens.h" // ui_refresh_home_climate()
+#include "scene.h"
 #include "globals.h"
 #include <ArduinoJson.h>
 #include <MQTT.h>
@@ -66,6 +67,199 @@ void mqtt_callback(MQTTClient *client, char topic[], char bytes[], int length) {
   msg.trim();
   Serial.printf("[MQTT IN] Topic: '%s' Len: %u Payload: '%s'\n", topic, length,
                 msg.c_str());
+
+  // ── 1. Panel Notification topic (sc01/notify) ───────────
+  if (strcmp(topic, PANEL_NOTIFY_TOPIC) == 0) {
+    if (msg.length() == 0) {
+      panelNotify.active = false;
+      panelNotify.dirty = true;
+      return;
+    }
+    if (msg.startsWith("{") && msg.endsWith("}")) {
+      JsonDocument doc;
+      if (!deserializeJson(doc, msg)) {
+        if (doc["clear"] | false) {
+          panelNotify.active = false;
+          panelNotify.dirty = true;
+          return;
+        }
+        const char *title = doc["title"] | "";
+        const char *text = doc["text"] | (doc["message"] | (doc["msg"] | ""));
+        const char *lvl = doc["level"] | "info";
+        int dur = doc["duration"] | 12;
+        bool wake = doc["wake"] | true;
+        strncpy(panelNotify.title, title, sizeof(panelNotify.title) - 1);
+        panelNotify.title[sizeof(panelNotify.title) - 1] = '\0';
+        strncpy(panelNotify.text, text, sizeof(panelNotify.text) - 1);
+        panelNotify.text[sizeof(panelNotify.text) - 1] = '\0';
+        if (strcasecmp(lvl, "ok") == 0 || strcasecmp(lvl, "success") == 0) panelNotify.level = 1;
+        else if (strcasecmp(lvl, "warn") == 0 || strcasecmp(lvl, "warning") == 0) panelNotify.level = 2;
+        else if (strcasecmp(lvl, "alert") == 0 || strcasecmp(lvl, "error") == 0 || strcasecmp(lvl, "danger") == 0) panelNotify.level = 3;
+        else panelNotify.level = 0;
+        panelNotify.expiresAt = (dur > 0) ? (millis() + (uint32_t)dur * 1000UL) : 0;
+        panelNotify.wake = wake;
+        panelNotify.active = (panelNotify.title[0] || panelNotify.text[0]);
+        panelNotify.dirty = true;
+        return;
+      }
+    }
+    // Plain-text notification fallback
+    strncpy(panelNotify.title, panelTitle[0] ? panelTitle : "Smart Panel",
+            sizeof(panelNotify.title) - 1);
+    panelNotify.title[sizeof(panelNotify.title) - 1] = '\0';
+    strncpy(panelNotify.text, msg.c_str(), sizeof(panelNotify.text) - 1);
+    panelNotify.text[sizeof(panelNotify.text) - 1] = '\0';
+    panelNotify.level = 0;
+    panelNotify.expiresAt = millis() + 12000UL;
+    panelNotify.wake = true;
+    panelNotify.active = true;
+    panelNotify.dirty = true;
+    return;
+  }
+
+  // ── 2. Panel Remote Command topic (sc01/cmd) ────────────
+  if (strcmp(topic, PANEL_CMD_TOPIC) == 0) {
+    String lower = msg;
+    lower.toLowerCase();
+    if (lower == "wake") {
+      remoteCmdWake = true;
+      return;
+    }
+    if (lower == "sleep" || lower == "screensaver") {
+      remoteCmdSleep = true;
+      return;
+    }
+    if (lower == "notify_clear" || lower == "clear") {
+      panelNotify.active = false;
+      panelNotify.dirty = true;
+      return;
+    }
+    if (lower.startsWith("brightness:")) {
+      int b = msg.substring(11).toInt();
+      remoteCmdBrightness = constrain(b, 10, 255);
+      return;
+    }
+    if (lower.startsWith("scene:")) {
+      int s = msg.substring(6).toInt();
+      if (s >= 0 && s < sceneCount) remoteCmdScene = s;
+      return;
+    }
+    if (msg.startsWith("{") && msg.endsWith("}")) {
+      JsonDocument doc;
+      if (!deserializeJson(doc, msg)) {
+        if (doc["wake"] | false) remoteCmdWake = true;
+        if (doc["sleep"] | false) remoteCmdSleep = true;
+        if (doc["brightness"].is<int>())
+          remoteCmdBrightness = constrain(doc["brightness"].as<int>(), 10, 255);
+        if (doc["scene"].is<int>()) {
+          int s = doc["scene"].as<int>();
+          if (s >= 0 && s < sceneCount) remoteCmdScene = s;
+        } else if (doc["scene"].is<const char *>()) {
+          const char *sn = doc["scene"].as<const char *>();
+          for (int i = 0; i < sceneCount; i++) {
+            if (strcasecmp(scenes[i].name, sn) == 0) { remoteCmdScene = i; break; }
+          }
+        }
+      }
+    }
+    return;
+  }
+
+  // ── 3. Live Home Power Telemetry (sc01/power) ───────────
+  if (strcmp(topic, PANEL_POWER_TOPIC) == 0) {
+    if (msg.startsWith("{") && msg.endsWith("}")) {
+      JsonDocument doc;
+      if (!deserializeJson(doc, msg)) {
+        auto readNum = [&](const char *k, float &out) -> bool {
+          if (doc[k].is<float>() || doc[k].is<int>()) { out = doc[k].as<float>(); return true; }
+          if (doc[k].is<const char *>()) {
+            const char *s = doc[k].as<const char *>();
+            if (s && (isdigit((unsigned char)s[0]) || s[0] == '-')) { out = (float)atof(s); return true; }
+          }
+          return false;
+        };
+        bool any = false;
+        float v = 0.0f;
+        if (readNum("home", v) || readNum("power", v) || readNum("watts", v)) {
+          homePower.homeW = v; homePower.histPower.push(v); any = true;
+        }
+        if (readNum("current", v) || readNum("amps", v)) {
+          homePower.currentA = v; homePower.hasCurrent = true; homePower.histCurrent.push(v); any = true;
+        }
+        if (readNum("voltage", v) || readNum("volts", v)) {
+          homePower.voltageV = v; homePower.hasVoltage = true; homePower.histVoltage.push(v); any = true;
+        }
+        if (readNum("energy_day", v) || readNum("energy", v) || readNum("kwh", v)) {
+          homePower.energyDayKwh = v; homePower.hasEnergyDay = true; homePower.histEnergy.push(v); any = true;
+        }
+        if (readNum("energy_month", v)) {
+          homePower.energyMonthKwh = v; homePower.hasEnergyMonth = true; any = true;
+        }
+        if (readNum("solar", v)) {
+          homePower.solarW = v; homePower.hasSolar = true; any = true;
+        }
+        if (readNum("grid", v)) {
+          homePower.gridW = v; homePower.hasGrid = true; any = true;
+        }
+        if (readNum("battery", v)) {
+          homePower.batteryPct = (int)v; any = true;
+        }
+        if (any) {
+          homePower.valid = true;
+          homePower.updatedAt = millis();
+          homePower.dirty = true;
+        }
+      }
+    } else if (msg.length() > 0 && (isDigit(msg[0]) || msg[0] == '-')) {
+      float v = msg.toFloat();
+      homePower.homeW = v;
+      homePower.histPower.push(v);
+      homePower.valid = true;
+      homePower.updatedAt = millis();
+      homePower.dirty = true;
+    }
+    return;
+  }
+
+  // ── 4. Live Home Environment Telemetry (sc01/env) ───────
+  if (strcmp(topic, PANEL_ENV_TOPIC) == 0) {
+    if (msg.startsWith("{") && msg.endsWith("}")) {
+      JsonDocument doc;
+      if (!deserializeJson(doc, msg)) {
+        auto readNum = [&](const char *k, float &out) -> bool {
+          if (doc[k].is<float>() || doc[k].is<int>()) { out = doc[k].as<float>(); return true; }
+          if (doc[k].is<const char *>()) {
+            const char *s = doc[k].as<const char *>();
+            if (s && (isdigit((unsigned char)s[0]) || s[0] == '-')) { out = (float)atof(s); return true; }
+          }
+          return false;
+        };
+        bool any = false;
+        float v = 0.0f;
+        if (readNum("co2", v)) {
+          homeEnv.co2Ppm = v; homeEnv.hasCo2 = true; homeEnv.histCo2.push(v); any = true;
+        }
+        if (readNum("temp", v) || readNum("temperature", v)) {
+          homeEnv.tempC = v; homeEnv.hasTemp = true; homeEnv.histTemp.push(v); any = true;
+        }
+        if (readNum("hum", v) || readNum("humidity", v)) {
+          homeEnv.humPct = v; homeEnv.hasHum = true; homeEnv.histHum.push(v); any = true;
+        }
+        if (readNum("temp2", v) || readNum("bedroom_temp", v)) {
+          homeEnv.temp2C = v; homeEnv.hasTemp2 = true; homeEnv.histTemp2.push(v); any = true;
+        }
+        if (readNum("hum2", v) || readNum("bedroom_hum", v)) {
+          homeEnv.hum2Pct = v; homeEnv.hasHum2 = true; any = true;
+        }
+        if (any) {
+          homeEnv.valid = true;
+          homeEnv.updatedAt = millis();
+          homeEnv.dirty = true;
+        }
+      }
+    }
+    return;
+  }
 
   if (xSemaphoreTake(devices_mux, pdMS_TO_TICKS(200)) != pdTRUE) {
     Serial.println("[MQTT] Could not acquire devices_mux, dropping message");
@@ -172,10 +366,12 @@ void mqtt_callback(MQTTClient *client, char topic[], char bytes[], int length) {
         // to OFF.
         String token = msg;
         token.toLowerCase();
-        if (token == "on" || token == "1" || token == "true") {
+        if (token == "on" || token == "1" || token == "true" ||
+            token == "open" || token == "opening") {
           state = true;
           has_explicit_state = true;
-        } else if (token == "off" || token == "0" || token == "false") {
+        } else if (token == "off" || token == "0" || token == "false" ||
+                   token == "closed" || token == "closing") {
           state = false;
           has_explicit_state = true;
         }
@@ -370,6 +566,13 @@ void reconnect_mqtt() {
         Serial.printf("[MQTT-SUB] Room '%s' climate [%s]: '%s'\n", rooms[r].name,
                       ok ? "OK" : "FAIL", rooms[r].climate_topic);
       }
+
+      // Panel-level Home Assistant integration topics (notify, cmd, power, env)
+      mqttClient.subscribe(PANEL_NOTIFY_TOPIC, 1);
+      mqttClient.subscribe(PANEL_CMD_TOPIC, 1);
+      mqttClient.subscribe(PANEL_POWER_TOPIC, 1);
+      mqttClient.subscribe(PANEL_ENV_TOPIC, 1);
+      Serial.println("[MQTT-SUB] Panel topics: sc01/notify, sc01/cmd, sc01/power, sc01/env");
 
       network_request_all_states();
 
@@ -697,6 +900,60 @@ void network_request_all_states() {
 
 void request_network_state_sync() {
   mqttStateSyncRequested = true;
+}
+
+void send_shutter_command(int index, const char *cmd) {
+  if (index < 0 || index >= deviceCount || index >= MAX_DEVICES || !cmd) return;
+  if (xSemaphoreTake(devices_mux, pdMS_TO_TICKS(200)) != pdTRUE) {
+    ui_show_toast("Busy...");
+    return;
+  }
+  Device &d = devices[index];
+  if (strcasecmp(cmd, "OPEN") == 0) {
+    d.updateState(true);
+    d.brightness = 100;
+    d.markToggled();
+    deviceStatesDirty = true;
+  } else if (strcasecmp(cmd, "CLOSE") == 0) {
+    d.updateState(false);
+    d.brightness = 0;
+    d.markToggled();
+    deviceStatesDirty = true;
+  }
+  if (d.cmnd_topic[0]) {
+    mqtt_enqueue(d.cmnd_topic, cmd, false);
+    d.pendingSince = millis();
+  }
+  ui_update_device_status(index, d.status);
+  ui_show_toast(isMqttConnected ? cmd : "Queued (offline)");
+  xSemaphoreGive(devices_mux);
+}
+
+void send_ac_mode(int index, const char *mode) {
+  if (index < 0 || index >= deviceCount || index >= MAX_DEVICES || !mode) return;
+  if (xSemaphoreTake(devices_mux, pdMS_TO_TICKS(200)) != pdTRUE) {
+    ui_show_toast("Busy...");
+    return;
+  }
+  Device &d = devices[index];
+  bool want_on = (strcasecmp(mode, "off") != 0);
+  d.updateState(want_on);
+  d.markToggled();
+  deviceStatesDirty = true;
+  const char *pwr = want_on ? "ON" : "OFF";
+  if (d.cmnd_topic[0]) {
+    mqtt_enqueue(d.cmnd_topic, pwr, false);
+    // Also publish HVAC mode to <cmnd_topic>/mode for Home Assistant MQTT HVAC
+    char mode_topic[80];
+    snprintf(mode_topic, sizeof(mode_topic), "%s/mode", d.cmnd_topic);
+    mqtt_enqueue(mode_topic, mode, false);
+    d.pendingSince = millis();
+  }
+  if (d.state_topic[0]) {
+    mqtt_enqueue(d.state_topic, pwr, true);
+  }
+  ui_update_device_status(index, d.status);
+  xSemaphoreGive(devices_mux);
 }
 
 void mqtt_publish_string(const char *topic, const char *payload) {

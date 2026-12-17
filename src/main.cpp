@@ -8,6 +8,7 @@
 #include "scene.h"
 #include "schedule.h"
 #include "ui.h"
+#include "ui/ui_dimmer_modal.h"
 #include "ui/ui_screens.h"
 #include "wifi_manager.h"
 #include <Arduino.h>
@@ -489,7 +490,10 @@ void loop() {
   }
 
   // Consume cross-core UI refresh flags safely on Core 1 inside lvgl_mux.
-  if (uiLangRefreshPending || uiGridRefreshPending || uiToastPending) {
+  if (uiLangRefreshPending || uiGridRefreshPending || uiToastPending ||
+      panelNotify.dirty || remoteCmdWake || remoteCmdSleep ||
+      remoteCmdBrightness >= 0 || remoteCmdScene >= 0 ||
+      homePower.dirty || homeEnv.dirty) {
     if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(20)) == pdTRUE) {
       if (uiLangRefreshPending) {
         uiLangRefreshPending = false;
@@ -506,6 +510,61 @@ void loop() {
         uiToastPending = false;
         ui_show_toast(uiToastMsg);
       }
+      if (remoteCmdWake) {
+        remoteCmdWake = false;
+        lv_disp_trig_activity(NULL);
+        lastTouchTime = millis();
+        if (screensaverActive) dismiss_screensaver();
+        hal_lcd_set_brightness(get_effective_brightness());
+      }
+      if (remoteCmdSleep) {
+        remoteCmdSleep = false;
+        if (!screensaverActive) show_screensaver();
+      }
+      if (remoteCmdBrightness >= 0) {
+        int b = remoteCmdBrightness;
+        remoteCmdBrightness = -1;
+        displayBrightness = b;
+        hal_lcd_set_brightness(b);
+      }
+      if (remoteCmdScene >= 0) {
+        int s = remoteCmdScene;
+        remoteCmdScene = -1;
+        executeScene(s, true);
+      }
+      if (panelNotify.dirty) {
+        panelNotify.dirty = false;
+        if (panelNotify.active) {
+          if (panelNotify.wake) {
+            lv_disp_trig_activity(NULL);
+            lastTouchTime = millis();
+            hal_lcd_set_brightness(get_effective_brightness());
+          }
+          hal_haptic_buzz();
+          show_notify_modal();
+        } else {
+          hide_notify_modal();
+        }
+      }
+      if (homePower.dirty || homeEnv.dirty) {
+        homePower.dirty = false;
+        homeEnv.dirty = false;
+        if (!screensaverActive && lv_scr_act() == ui_ScreenMain &&
+            (ui_current_main_view() == UI_VIEW_SENSORS ||
+             ui_current_main_view() == UI_VIEW_HOME)) {
+          rebuild_grid();
+        }
+      }
+      xSemaphoreGive(lvgl_mux);
+    }
+  }
+
+  // Auto-dismiss expired MQTT notifications
+  if (panelNotify.active && panelNotify.expiresAt > 0 &&
+      (long)(now - panelNotify.expiresAt) >= 0) {
+    panelNotify.active = false;
+    if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(20)) == pdTRUE) {
+      hide_notify_modal();
       xSemaphoreGive(lvgl_mux);
     }
   }

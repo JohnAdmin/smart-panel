@@ -56,7 +56,7 @@
 // = 248 inside the 258 left after the content padding.
 #define UI_ROOM_CARD_W         129
 #define UI_ROOM_CARD_H         120
-#define UI_ROOM_ROW_H          42
+#define UI_ROOM_ROW_H          48
 #define UI_WEATHER_CARD_W      142
 #define UI_MAX_FAV_NORMAL      6
 #define UI_MAX_FAV_LARGE       4

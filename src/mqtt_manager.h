@@ -9,6 +9,8 @@ void toggle_device(int index);
 // Publishes the device's numeric channel (brightness / fan speed / AC
 // setpoint) and, where the type implies it, the matching power command.
 void set_device_level(int index, int level);
+void send_shutter_command(int index, const char *cmd); // "OPEN", "STOP", "CLOSE"
+void send_ac_mode(int index, const char *mode);        // "off", "cool", "dry", "fan_only", "auto"
 void network_request_all_states();
 void request_network_state_sync();
 void reconnect_mqtt();

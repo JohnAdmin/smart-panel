@@ -385,6 +385,41 @@ const char index_html[] PROGMEM = R"rawliteral(
                         <input type="hidden" id="theme_dark" value="true">
                     </div>
 
+                    <!-- Guest Wi-Fi QR & Home Assistant MQTT Integration -->
+                    <div class="space-y-4">
+                        <div class="p-4 bg-slate-900/40 rounded-xl border border-slate-700/70 space-y-3">
+                            <div>
+                                <h3 class="text-sm font-semibold text-slate-200">Guest Wi-Fi QR (Panel Card)</h3>
+                                <p class="text-[11px] text-slate-500">Optional: show a scannable Guest Wi-Fi QR code in Settings &rarr; Web Portal on the touch panel.</p>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs text-slate-400 mb-1">Guest Wi-Fi SSID</label>
+                                    <input type="text" id="guest_wifi_ssid" oninput="markDirty()" class="w-full bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-500" placeholder="MyHome_Guest">
+                                </div>
+                                <div>
+                                    <label class="block text-xs text-slate-400 mb-1">Guest Wi-Fi Password</label>
+                                    <input type="password" id="guest_wifi_pass" oninput="markDirty()" class="w-full bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-500" placeholder="(leave blank if open)">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-slate-900/40 rounded-xl border border-slate-700/70 space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="text-sm font-semibold text-slate-200">Home Assistant MQTT Topics</h3>
+                                <div class="flex items-center gap-2">
+                                    <button type="button" onclick="sendTestTelemetry()" class="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-medium transition-colors">Test Charts</button>
+                                    <button type="button" onclick="sendTestNotify()" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-medium transition-colors">Test Notify</button>
+                                </div>
+                            </div>
+                            <div class="text-[11px] text-slate-400 space-y-1 font-mono">
+                                <div><span class="text-amber-300">sc01/notify</span> &rarr; {"title":"Doorbell","text":"Visitor at front door","level":"warn","duration":12}</div>
+                                <div><span class="text-sky-300">sc01/cmd</span> &rarr; wake | sleep | brightness:180 | scene:0</div>
+                                <div><span class="text-emerald-300">sc01/power</span> &rarr; {"power":435,"current":2.34,"voltage":234,"energy_day":10.32}</div>
+                                <div><span class="text-cyan-300">sc01/env</span> &rarr; {"co2":753,"temp":32.4,"hum":61.2,"temp2":29.8,"hum2":73.0}</div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Web Portal Authentication -->
                     <div>
                         <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2 mt-2">Web Portal Authentication</h3>
@@ -925,7 +960,9 @@ const char index_html[] PROGMEM = R"rawliteral(
     
         { value: 2, text: 'Fan (speed 0-3)' },
     
-        { value: 3, text: 'AC (18-30 C)' }
+        { value: 3, text: 'AC (18-30 C)' },
+    
+        { value: 4, text: 'Shutter / Cover (0-100%)' }
     
     ];
     
@@ -1079,6 +1116,10 @@ const char index_html[] PROGMEM = R"rawliteral(
                 document.getElementById('haptic_enabled').checked = data.haptic !== undefined ? !!data.haptic : true;
             if (document.getElementById('night_mode'))
                 document.getElementById('night_mode').checked = !!data.night_mode;
+            if (document.getElementById('guest_wifi_ssid'))
+                document.getElementById('guest_wifi_ssid').value = data.guest_wifi_ssid || '';
+            if (document.getElementById('guest_wifi_pass'))
+                document.getElementById('guest_wifi_pass').value = data.guest_wifi_pass || '';
             if (document.getElementById('night_start') && data.night_start !== undefined)
                 document.getElementById('night_start').value = String(data.night_start);
             if (document.getElementById('night_end') && data.night_end !== undefined)
@@ -1696,6 +1737,8 @@ const char index_html[] PROGMEM = R"rawliteral(
             night_start: parseInt(document.getElementById('night_start').value),
             night_end: parseInt(document.getElementById('night_end').value),
             night_brightness: parseInt(document.getElementById('night_brightness').value) || 25,
+            guest_wifi_ssid: (document.getElementById('guest_wifi_ssid') || {}).value || '',
+            guest_wifi_pass: (document.getElementById('guest_wifi_pass') || {}).value || '',
             ss_style: parseInt(document.getElementById('ss_style').value) || 0,
             ss_timeout: parseInt(document.getElementById('ss_timeout').value) || 0,
             time_24h: document.getElementById('time_24h').value === 'true',
@@ -2314,10 +2357,45 @@ const char index_html[] PROGMEM = R"rawliteral(
             { label: 'Set 24°C', val: 'LVL:24' },
             { label: 'Set 26°C', val: 'LVL:26' }
         ];
+        if (t === 4) return [
+            { label: 'OPEN', val: 'OPEN' },
+            { label: 'STOP', val: 'STOP' },
+            { label: 'CLOSE', val: 'CLOSE' },
+            { label: 'Half (50%)', val: 'LVL:50' }
+        ];
         return [
             { label: 'Turn ON', val: 'ON' },
             { label: 'Turn OFF', val: 'OFF' }
         ];
+    }
+
+    async function sendTestTelemetry() {
+        try {
+            const res = await fetch('/api/telemetry/test', { method: 'POST' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            showToast('Demo sparkline charts loaded on panel Sensors tab!', 'success');
+        } catch (e) {
+            showToast('Failed to send test charts: ' + e.message, 'error');
+        }
+    }
+
+    async function sendTestNotify() {
+        try {
+            const res = await fetch('/api/notify/test', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: 'Home Assistant',
+                    text: 'ทดสอบการแจ้งเตือนบนหน้าจอ Smart Panel สำเร็จ!',
+                    level: 'warn',
+                    duration: 10
+                })
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            showToast('Notification sent to panel!', 'success');
+        } catch (e) {
+            showToast('Failed to send notification: ' + e.message, 'error');
+        }
     }
 
     function findMatchingDeviceIndex(topic) {

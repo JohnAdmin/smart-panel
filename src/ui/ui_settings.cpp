@@ -5,6 +5,7 @@
 #include "../wifi_manager.h"
 #include "extra/libs/qrcode/lv_qrcode.h"
 #include "ui_helpers.h"
+#include "ui_dimmer_modal.h"
 #include "ui_nav_rail.h" // ui_nav_rail_refresh_logo() after a name change
 #include "ui_screens.h"
 #include <LittleFS.h>
@@ -497,6 +498,14 @@ static void build_tab_portal(lv_obj_t *page) {
 
     settings_status_row(page, "Wi-Fi", WiFi.SSID().c_str(),
                         lv_color_hex(CLR_HEX_OK));
+
+    if (guest_wifi_ssid.length() > 0) {
+      settings_link_row(page, LV_SYMBOL_WIFI, L(L_GUEST_WIFI),
+                        [](lv_event_t *e) {
+                          if (lv_event_get_code(e) == LV_EVENT_CLICKED)
+                            show_guest_wifi_qr_modal();
+                        });
+    }
   } else {
     lv_obj_t *card = lv_obj_create(page);
     lv_obj_set_size(card, LV_PCT(100), 150);

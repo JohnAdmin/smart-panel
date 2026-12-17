@@ -217,6 +217,8 @@ void web_server_init() {
     doc["night_start"] = nightStartHour;
     doc["night_end"] = nightEndHour;
     doc["night_brightness"] = nightBrightness;
+    doc["guest_wifi_ssid"] = guest_wifi_ssid;
+    doc["guest_wifi_pass"] = guest_wifi_pass.length() > 0 ? "********" : "";
     doc["time_24h"] = use24HourFormat;
     doc["brightness"] = displayBrightness;
     doc["gmt_offset"] = gmtOffsetHours;
@@ -430,6 +432,20 @@ void web_server_init() {
             if (doc["night_brightness"].is<int>()) {
               nightBrightness = constrain(doc["night_brightness"].as<int>(), 10, 255);
               preferences.putInt("night_br", nightBrightness);
+            }
+            if (doc["guest_wifi_ssid"].is<const char *>()) {
+              guest_wifi_ssid = doc["guest_wifi_ssid"].as<const char *>();
+              guest_wifi_ssid.trim();
+              preferences.putString("guest_ssid", guest_wifi_ssid);
+            }
+            if (doc["guest_wifi_pass"].is<const char *>()) {
+              extern String encrypt_password(const String &plain_text);
+              String gp = doc["guest_wifi_pass"].as<const char *>();
+              if (gp != "********") {
+                guest_wifi_pass = gp;
+                preferences.putString("guest_pass",
+                                      gp.length() > 0 ? encrypt_password(gp) : "");
+              }
             }
             if (doc["ss_timeout"].is<int>()) {
               int secs = doc["ss_timeout"].as<int>();
@@ -1169,6 +1185,82 @@ void web_server_init() {
           executeScene(idx, false);
           request->send(200, "application/json", "{\"ok\":true}");
         });
+      });
+
+  // Trigger a live notification banner on the panel (also great for HA webhook testing)
+  server.on(
+      "/api/notify/test", HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        if (!web_require_auth(request))
+          return;
+      },
+      NULL,
+      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
+         size_t index, size_t total) {
+        if (!web_authed(request))
+          return;
+        web_collect_json_body(
+            request, data, len, index, total, 512, "/api/notify/test",
+            [request](JsonDocument &doc) {
+          const char *title = doc["title"] | "Home Assistant";
+          const char *text = doc["text"] | "Test notification from Web Portal";
+          const char *lvl = doc["level"] | "info";
+          int dur = doc["duration"] | 10;
+          strncpy(panelNotify.title, title, sizeof(panelNotify.title) - 1);
+          panelNotify.title[sizeof(panelNotify.title) - 1] = '\0';
+          strncpy(panelNotify.text, text, sizeof(panelNotify.text) - 1);
+          panelNotify.text[sizeof(panelNotify.text) - 1] = '\0';
+          if (strcasecmp(lvl, "ok") == 0) panelNotify.level = 1;
+          else if (strcasecmp(lvl, "warn") == 0) panelNotify.level = 2;
+          else if (strcasecmp(lvl, "alert") == 0) panelNotify.level = 3;
+          else panelNotify.level = 0;
+          panelNotify.expiresAt = (dur > 0) ? (millis() + (uint32_t)dur * 1000UL) : 0;
+          panelNotify.wake = true;
+          panelNotify.active = true;
+          panelNotify.dirty = true;
+          request->send(200, "application/json", "{\"ok\":true}");
+        });
+      });
+
+  // Push demo Power & Environment sparkline series (mirrors HA MQTT sc01/power & sc01/env)
+  server.on(
+      "/api/telemetry/test", HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        if (!web_require_auth(request))
+          return;
+        static const float p_seq[12] = {310, 340, 420, 680, 610, 520, 470, 445, 460, 415, 425, 435};
+        static const float c_seq[12] = {1.55f, 1.72f, 2.10f, 3.25f, 2.95f, 2.60f, 2.40f, 2.30f, 2.45f, 2.20f, 2.28f, 2.34f};
+        static const float v_seq[12] = {232, 235, 231, 236, 233, 232, 235, 237, 234, 233, 235, 234};
+        static const float e_seq[12] = {6.2f, 6.6f, 7.1f, 7.7f, 8.2f, 8.6f, 9.0f, 9.3f, 9.6f, 9.85f, 10.1f, 10.32f};
+        static const float co2_seq[12] = {610, 625, 640, 690, 720, 745, 780, 815, 860, 790, 765, 753};
+        static const float t_seq[12] = {30.8f, 31.2f, 31.8f, 32.5f, 33.1f, 33.4f, 33.2f, 33.0f, 32.8f, 32.6f, 32.5f, 32.4f};
+        static const float h_seq[12] = {64.5f, 63.0f, 61.5f, 59.0f, 58.2f, 59.5f, 60.4f, 61.0f, 61.8f, 62.1f, 61.5f, 61.2f};
+        static const float t2_seq[12] = {28.9f, 29.2f, 29.6f, 30.1f, 30.4f, 30.6f, 30.3f, 29.9f, 29.7f, 29.6f, 29.7f, 29.8f};
+        homePower.histPower.count = homePower.histPower.head = 0;
+        homePower.histCurrent.count = homePower.histCurrent.head = 0;
+        homePower.histVoltage.count = homePower.histVoltage.head = 0;
+        homePower.histEnergy.count = homePower.histEnergy.head = 0;
+        homeEnv.histCo2.count = homeEnv.histCo2.head = 0;
+        homeEnv.histTemp.count = homeEnv.histTemp.head = 0;
+        homeEnv.histHum.count = homeEnv.histHum.head = 0;
+        homeEnv.histTemp2.count = homeEnv.histTemp2.head = 0;
+        for (int i = 0; i < 12; i++) {
+          homePower.histPower.push(p_seq[i]);
+          homePower.histCurrent.push(c_seq[i]);
+          homePower.histVoltage.push(v_seq[i]);
+          homePower.histEnergy.push(e_seq[i]);
+          homeEnv.histCo2.push(co2_seq[i]);
+          homeEnv.histTemp.push(t_seq[i]);
+          homeEnv.histHum.push(h_seq[i]);
+          homeEnv.histTemp2.push(t2_seq[i]);
+        }
+        homePower.homeW = 435; homePower.currentA = 2.34f; homePower.voltageV = 234; homePower.energyDayKwh = 10.32f; homePower.energyMonthKwh = 248.5f;
+        homePower.valid = homePower.hasCurrent = homePower.hasVoltage = homePower.hasEnergyDay = homePower.hasEnergyMonth = true;
+        homePower.updatedAt = millis(); homePower.dirty = true;
+        homeEnv.co2Ppm = 753; homeEnv.tempC = 32.4f; homeEnv.humPct = 61.2f; homeEnv.temp2C = 29.8f; homeEnv.hum2Pct = 73.0f;
+        homeEnv.valid = homeEnv.hasCo2 = homeEnv.hasTemp = homeEnv.hasHum = homeEnv.hasTemp2 = homeEnv.hasHum2 = true;
+        homeEnv.updatedAt = millis(); homeEnv.dirty = true;
+        request->send(200, "application/json", "{\"ok\":true}");
       });
 
   // Catch any unmatched routes for diagnostics

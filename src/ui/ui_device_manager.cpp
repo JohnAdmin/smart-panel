@@ -515,12 +515,13 @@ void build_edit_device_screen() {
   ta_dev_room = ui_create_form_textarea(form, 40, "Living Room",
                                         ta_event_cb, (void *)kb_edit);
 
-  // Control Type (Toggle / Dimmer / Fan / AC)
+  // Control Type (Toggle / Dimmer / Fan / AC / Shutter)
   mk_lbl(L(L_DEV_TYPE));
   dd_dev_type = lv_dropdown_create(form);
-  char type_opts[96];
-  snprintf(type_opts, sizeof(type_opts), "%s\n%s\n%s\n%s",
-           L(L_TYPE_TOGGLE), L(L_TYPE_DIMMER), L(L_TYPE_FAN), L(L_TYPE_AC));
+  char type_opts[128];
+  snprintf(type_opts, sizeof(type_opts), "%s\n%s\n%s\n%s\n%s",
+           L(L_TYPE_TOGGLE), L(L_TYPE_DIMMER), L(L_TYPE_FAN),
+           L(L_TYPE_AC), L(L_TYPE_SHUTTER));
   lv_dropdown_set_options(dd_dev_type, type_opts);
   lv_obj_set_width(dd_dev_type, lv_pct(100));
   lv_obj_set_height(dd_dev_type, 40);
@@ -574,7 +575,7 @@ void build_edit_device_screen() {
     Device &d = devices[editDeviceIndex];
     lv_textarea_set_text(ta_dev_name, d.name);
     lv_textarea_set_text(ta_dev_room, d.room[0] ? d.room : "Living Room");
-    lv_dropdown_set_selected(dd_dev_type, d.dev_type < 4 ? d.dev_type : DEV_TOGGLE);
+    lv_dropdown_set_selected(dd_dev_type, d.dev_type < DEV_TYPE_COUNT ? d.dev_type : DEV_TOGGLE);
     lv_dropdown_set_selected(dd_icon, d.icon_type);
     if (d.is_favorite) lv_obj_add_state(sw_dev_fav, LV_STATE_CHECKED);
     lv_textarea_set_text(ta_dev_stat, d.state_topic);

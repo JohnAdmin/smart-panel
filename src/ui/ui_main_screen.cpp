@@ -176,21 +176,25 @@ void btn_toggle_event_cb(lv_event_t *e) {
   }
 
   if (code == LV_EVENT_CLICKED) {
-    // A fan's power and its speed are the same dial: switching one on at speed
-    // 0 would leave a tile that claims to be on while the fan sits still. Tap
-    // moves it between "off" and the lowest speed instead, and the speed row
-    // handles everything above that.
+    // A fan's power and its speed are the same dial; shutters open their
+    // dedicated OPEN/STOP/CLOSE + position popup on tap.
     if (devices[idx].dev_type == DEV_FAN)
       set_device_level(idx, devices[idx].status ? 0 : 1);
+    else if (devices[idx].dev_type == DEV_SHUTTER)
+      build_shutter_modal(idx);
     else
       toggle_device(idx);
   } else if (code == LV_EVENT_LONG_PRESSED) {
-    // Dimmers open the brightness + sleep-timer modal; Toggle, Fan, and AC
-    // tiles open the quick Sleep Timer modal on long-press.
+    // Dimmer -> brightness modal, AC -> full cardThermo climate popup,
+    // Shutter -> cover popup, Toggle/Fan -> Sleep Timer modal.
     if (devices[idx].dev_type == DEV_DIMMER &&
         (devices[idx].dimmer_topic[0] != '\0' ||
          devices[idx].cmnd_topic[0] != '\0')) {
       build_dimmer_modal(idx);
+    } else if (devices[idx].dev_type == DEV_AC) {
+      build_ac_modal(idx);
+    } else if (devices[idx].dev_type == DEV_SHUTTER) {
+      build_shutter_modal(idx);
     } else {
       build_sleep_timer_modal(idx);
     }
@@ -302,6 +306,17 @@ static void ac_step_cb(lv_event_t *e) {
   if (idx < 0 || idx >= deviceCount) return;
   int cur = devices[idx].clampLevel(devices[idx].brightness);
   set_device_level(idx, cur + ((packed & 1) ? 1 : -1));
+}
+
+static void shutter_tile_cb(lv_event_t *e) {
+  hal_note_tile_event();
+  // packed: idx * 3 + (0=OPEN, 1=STOP, 2=CLOSE)
+  const int packed = (int)(ptrdiff_t)lv_event_get_user_data(e);
+  const int idx = packed / 3;
+  const int act = packed % 3;
+  if (idx < 0 || idx >= deviceCount) return;
+  static const char *CMDS[3] = {"OPEN", "STOP", "CLOSE"};
+  send_shutter_command(idx, CMDS[act]);
 }
 
 // Stepper button for the AC setpoint (sized for comfortable finger hits).
@@ -432,15 +447,15 @@ static lv_obj_t *create_device_tile(lv_obj_t *parent, int idx, int tile_w,
                         (void *)(ptrdiff_t)idx);
 
     level_bar = lv_bar_create(hit);
-    lv_obj_set_size(level_bar, inner_w, 6);
+    lv_obj_set_size(level_bar, inner_w, 8);
     lv_obj_align(level_bar, LV_ALIGN_BOTTOM_MID, 0, -2);
     lv_bar_set_range(level_bar, 0, 100);
     lv_bar_set_value(level_bar, dev.brightness, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(level_bar, lv_color_hex(CLR_HEX_SURFACE_2), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(level_bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(level_bar, 3, LV_PART_MAIN);
+    lv_obj_set_style_radius(level_bar, 4, LV_PART_MAIN);
     lv_obj_set_style_bg_color(level_bar, lv_color_hex(CLR_HEX_ACCENT), LV_PART_INDICATOR);
-    lv_obj_set_style_radius(level_bar, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(level_bar, 4, LV_PART_INDICATOR);
     lv_obj_add_flag(level_bar, LV_OBJ_FLAG_EVENT_BUBBLE);
     break;
   }
@@ -464,14 +479,69 @@ static lv_obj_t *create_device_tile(lv_obj_t *parent, int idx, int tile_w,
     ac_step_btn(bar, LV_SYMBOL_MINUS, LV_ALIGN_LEFT_MID, idx * 2 + 0);
     ac_step_btn(bar, LV_SYMBOL_PLUS, LV_ALIGN_RIGHT_MID, idx * 2 + 1);
 
-    // Setpoint in the cool blue — the one place this palette uses it, so the
-    // number reads as a temperature rather than as device state.
-    lv_obj_t *t = lv_label_create(bar);
+    // Setpoint in the cool blue — tapping the temperature directly opens the
+    // full AC / Climate popup modal (in addition to long-pressing the tile).
+    lv_obj_t *tbtn = lv_btn_create(bar);
+    lv_obj_set_size(tbtn, inner_w - 76, 26);
+    lv_obj_center(tbtn);
+    lv_obj_set_style_bg_opa(tbtn, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_color(tbtn, lv_color_hex(CLR_HEX_COOL), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(tbtn, LV_OPA_20, LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(tbtn, 0, 0);
+    lv_obj_set_style_shadow_width(tbtn, 0, 0);
+    lv_obj_set_style_radius(tbtn, 6, 0);
+    lv_obj_set_style_pad_all(tbtn, 0, 0);
+    lv_obj_add_event_cb(
+        tbtn,
+        [](lv_event_t *e) {
+          if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+          hal_note_tile_event();
+          int di = (int)(ptrdiff_t)lv_event_get_user_data(e);
+          if (di >= 0 && di < deviceCount) build_ac_modal(di);
+        },
+        LV_EVENT_CLICKED, (void *)(ptrdiff_t)idx);
+
+    lv_obj_t *t = lv_label_create(tbtn);
     lv_label_set_text_fmt(t, "%d\xC2\xB0", devices[idx].clampLevel(dev.brightness));
     lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(t, lv_color_hex(CLR_HEX_COOL), 0);
     lv_obj_center(t);
     device_ctrl[idx] = t;
+    break;
+  }
+  case DEV_SHUTTER: {
+    lv_obj_t *bar = lv_obj_create(tile);
+    lv_obj_set_size(bar, inner_w, 26);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(bar, 0, 0);
+    lv_obj_set_style_pad_all(bar, 0, 0);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+
+    static const char *SH_SYMS[3] = {LV_SYMBOL_UP, LV_SYMBOL_MINUS, LV_SYMBOL_DOWN};
+    int bw = (inner_w - 8) / 3;
+    for (int a = 0; a < 3; a++) {
+      lv_obj_t *b = lv_btn_create(bar);
+      lv_obj_set_size(b, bw, 26);
+      lv_obj_set_style_radius(b, 6, 0);
+      lv_obj_set_style_shadow_width(b, 0, 0);
+      lv_obj_set_style_pad_all(b, 0, 0);
+      lv_obj_set_style_bg_color(b, lv_color_hex(CLR_HEX_SURFACE_0), 0);
+      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+      lv_obj_set_style_border_color(b, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+      lv_obj_set_style_border_width(b, 1, 0);
+      lv_obj_set_style_bg_color(b, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
+      lv_obj_add_event_cb(b, shutter_tile_cb, LV_EVENT_CLICKED,
+                          (void *)(ptrdiff_t)(idx * 3 + a));
+      lv_obj_t *l = lv_label_create(b);
+      lv_label_set_text(l, SH_SYMS[a]);
+      lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+      lv_obj_set_style_text_color(l, lv_color_hex(CLR_HEX_TEXT_HI), 0);
+      lv_obj_center(l);
+    }
     break;
   }
   default:
@@ -735,15 +805,27 @@ static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
   lv_obj_set_style_pad_all(row, 0, 0);
   lv_obj_set_style_border_color(row, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
 
-  lv_obj_t *icon = lv_label_create(row);
+  lv_obj_t *ic_badge = lv_obj_create(row);
+  lv_obj_set_size(ic_badge, 32, 32);
+  lv_obj_align(ic_badge, LV_ALIGN_LEFT_MID, 10, 0);
+  lv_obj_set_style_radius(ic_badge, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(ic_badge, lv_color_hex(CLR_HEX_SURFACE_2), 0);
+  lv_obj_set_style_bg_opa(ic_badge, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(ic_badge, 0, 0);
+  lv_obj_set_style_shadow_width(ic_badge, 0, 0);
+  lv_obj_set_style_pad_all(ic_badge, 0, 0);
+  lv_obj_clear_flag(ic_badge, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(ic_badge, LV_OBJ_FLAG_EVENT_BUBBLE);
+
+  lv_obj_t *icon = lv_label_create(ic_badge);
   lv_label_set_text(icon, getIconSymbol(icon_type));
   lv_obj_set_style_text_font(icon, &material_icons_font, 0);
-  lv_obj_align(icon, LV_ALIGN_LEFT_MID, 12, 0);
+  lv_obj_center(icon);
   lv_obj_add_flag(icon, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   const bool has_climate =
       (view_id >= 0 && view_id < roomCount && rooms[view_id].climateValid);
-  const int text_w = has_climate ? 170 : 230;
+  const int text_w = has_climate ? 166 : 224;
 
   lv_obj_t *nm = lv_label_create(row);
   lv_label_set_text(nm, name);
@@ -751,14 +833,14 @@ static void create_room_row(lv_obj_t *parent, int view_id, const char *name,
   lv_obj_set_style_text_color(nm, lv_color_hex(CLR_HEX_TEXT_HI), 0);
   lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
   lv_obj_set_width(nm, text_w);
-  lv_obj_align(nm, LV_ALIGN_LEFT_MID, 46, -8);
+  lv_obj_align(nm, LV_ALIGN_LEFT_MID, 50, -9);
   lv_obj_add_flag(nm, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   lv_obj_t *sub = lv_label_create(row);
   lv_obj_set_style_text_font(sub, &lv_font_montserrat_12, 0);
   lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
   lv_obj_set_width(sub, text_w);
-  lv_obj_align(sub, LV_ALIGN_LEFT_MID, 46, 9);
+  lv_obj_align(sub, LV_ALIGN_LEFT_MID, 50, 10);
   lv_obj_add_flag(sub, LV_OBJ_FLAG_EVENT_BUBBLE);
 
   if (has_climate) {
@@ -853,6 +935,74 @@ static void build_home_view() {
   lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_AUTO);
   ui_style_scrollbar(c);
 
+  // Live Quick Glance Strip at the top of Home (Temp / CO2 or AQI / Power).
+  // Tapping jumps straight into the Sensors Sparkline Charts view.
+  if (homePower.valid || homeEnv.valid || weatherValid) {
+    lv_obj_t *glance = lv_obj_create(c);
+    lv_obj_set_size(glance, LV_PCT(100), 34);
+    lv_obj_clear_flag(glance, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(glance, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(glance, lv_color_hex(CLR_HEX_SURFACE_0), 0);
+    lv_obj_set_style_bg_grad_dir(glance, LV_GRAD_DIR_NONE, 0);
+    lv_obj_set_style_bg_opa(glance, LV_OPA_90, 0);
+    lv_obj_set_style_border_color(glance, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+    lv_obj_set_style_border_width(glance, 1, 0);
+    lv_obj_set_style_border_color(glance, lv_color_hex(CLR_HEX_ACCENT), LV_STATE_PRESSED);
+    lv_obj_set_style_radius(glance, 10, 0);
+    lv_obj_set_style_shadow_width(glance, 0, 0);
+    lv_obj_set_style_pad_hor(glance, 12, 0);
+    lv_obj_set_style_pad_ver(glance, 0, 0);
+    lv_obj_set_flex_flow(glance, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(glance, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(
+        glance,
+        [](lv_event_t *e) {
+          if (lv_event_get_code(e) == LV_EVENT_CLICKED)
+            ui_show_main_view(UI_VIEW_SENSORS);
+        },
+        LV_EVENT_CLICKED, NULL);
+
+    auto mk_chip = [&](const char *txt, uint32_t hex) {
+      lv_obj_t *l = lv_label_create(glance);
+      lv_label_set_recolor(l, true);
+      lv_label_set_text(l, txt);
+      lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+      lv_obj_set_style_text_color(l, lv_color_hex(hex), 0);
+      lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
+    };
+
+    char gbuf[48];
+    if (homeEnv.hasTemp) {
+      if (homeEnv.hasHum) snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.1f\xC2\xB0# \xC2\xB7 %.0f%%", homeEnv.tempC, homeEnv.humPct);
+      else snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.1f\xC2\xB0#", homeEnv.tempC);
+      mk_chip(gbuf, CLR_HEX_TEXT_MID);
+    } else if (weatherValid) {
+      snprintf(gbuf, sizeof(gbuf), "#5EC9F5 %.0f\xC2\xB0# \xC2\xB7 %d%%", weatherTemp, weatherHumidity);
+      mk_chip(gbuf, CLR_HEX_TEXT_MID);
+    }
+
+    if (homeEnv.hasCo2) {
+      const char *ch = homeEnv.co2Ppm >= 1500 ? "EF4444" : (homeEnv.co2Ppm >= 1000 ? "F59E0B" : "34D399");
+      snprintf(gbuf, sizeof(gbuf), "CO2 #%s %.0f#", ch, homeEnv.co2Ppm);
+      mk_chip(gbuf, CLR_HEX_TEXT_LOW);
+    } else if (airQualityValid) {
+      const char *ah = airQualityAqi <= 50 ? "34D399" : (airQualityAqi <= 100 ? "FBBF24" : "F59E0B");
+      snprintf(gbuf, sizeof(gbuf), "AQI #%s %d#", ah, airQualityAqi);
+      mk_chip(gbuf, CLR_HEX_TEXT_LOW);
+    }
+
+    if (homePower.valid) {
+      if (fabsf(homePower.homeW) >= 1000.0f)
+        snprintf(gbuf, sizeof(gbuf), "#F59E0B %.2f kW#  " LV_SYMBOL_RIGHT, homePower.homeW / 1000.0f);
+      else
+        snprintf(gbuf, sizeof(gbuf), "#F59E0B %.0f W#  " LV_SYMBOL_RIGHT, homePower.homeW);
+      mk_chip(gbuf, CLR_HEX_TEXT_LOW);
+    } else {
+      mk_chip(LV_SYMBOL_RIGHT, CLR_HEX_TEXT_LOW);
+    }
+  }
+
   int fav_count = 0;
   for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++)
     if (ui_device_is_visible(i) && devices[i].is_favorite) fav_count++;
@@ -943,7 +1093,17 @@ static void build_device_view(int view_id) {
   int on = 0, total = 0;
   home_card_counts(view_id, &on, &total);
   lv_obj_t *cnt = lv_label_create(bar);
-  lv_label_set_text_fmt(cnt, "%d %s", total, L(L_DEVICES));
+  lv_label_set_recolor(cnt, true);
+  char cbuf[72];
+  if (on > 0) snprintf(cbuf, sizeof(cbuf), "#FBBF24 %d/%d# %s", on, total, L(L_ON));
+  else        snprintf(cbuf, sizeof(cbuf), "%d %s", total, L(L_DEVICES));
+  if (!favourites && view_id >= 0 && view_id < roomCount && rooms[view_id].climateValid) {
+    char clim[32];
+    snprintf(clim, sizeof(clim), "  \xC2\xB7  #5EC9F5 %.1f\xC2\xB0# %d%%",
+             rooms[view_id].temp, rooms[view_id].hum);
+    strncat(cbuf, clim, sizeof(cbuf) - strlen(cbuf) - 1);
+  }
+  lv_label_set_text(cnt, cbuf);
   lv_obj_set_style_text_font(cnt, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(cnt, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
   lv_obj_align(cnt, LV_ALIGN_LEFT_MID, UI_CONTENT_PAD + 48, 0);
@@ -1295,18 +1455,138 @@ static void sensor_room_row(lv_obj_t *parent, int room_idx, bool last) {
   }
 }
 
+static int s_sensor_subtab = -1; // -1 = auto pick, 0=Power, 1=Env, 2=Rooms
+
+static void sensor_subtab_cb(lv_event_t *e) {
+  lv_obj_t *bm = lv_event_get_target(e);
+  uint16_t id = lv_btnmatrix_get_selected_btn(bm);
+  if (id <= 2 && (int)id != s_sensor_subtab) {
+    s_sensor_subtab = (int)id;
+    rebuild_grid();
+  }
+}
+
+// 2x2 Sparkline metric card (HA Lovelace mini-graph style, RGB565 flat safe)
+static void sensor_spark_card(lv_obj_t *parent, int w, int h,
+                              const char *title, const char *val_recolor,
+                              const char *sub_right, const SparkHistory &hist,
+                              uint32_t line_hex, int scale,
+                              const char *empty_topic_hint) {
+  lv_obj_t *c = lv_obj_create(parent);
+  lv_obj_set_size(c, w, h);
+  lv_obj_set_style_bg_color(c, lv_color_hex(CLR_HEX_SURFACE_1), 0);
+  lv_obj_set_style_bg_grad_dir(c, LV_GRAD_DIR_NONE, 0);
+  lv_obj_set_style_bg_opa(c, LV_OPA_90, 0);
+  lv_obj_set_style_border_color(c, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+  lv_obj_set_style_border_width(c, 1, 0);
+  lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(c, 12, 0);
+  lv_obj_set_style_shadow_width(c, 0, 0);
+  lv_obj_set_style_pad_all(c, 10, 0);
+  lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+
+  // Subtle 2px colored top accent bar (matches HA card color identity)
+  lv_obj_t *top_bar = lv_obj_create(c);
+  lv_obj_remove_style_all(top_bar);
+  lv_obj_set_size(top_bar, w - 28, 2);
+  lv_obj_align(top_bar, LV_ALIGN_TOP_MID, 0, -10);
+  lv_obj_set_style_bg_color(top_bar, lv_color_hex(line_hex), 0);
+  lv_obj_set_style_bg_opa(top_bar, LV_OPA_70, 0);
+  lv_obj_set_style_radius(top_bar, 1, 0);
+
+  lv_obj_t *tl = lv_label_create(c);
+  lv_label_set_text(tl, title);
+  lv_obj_set_style_text_font(tl, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_color(tl, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
+  lv_obj_align(tl, LV_ALIGN_TOP_LEFT, 0, -1);
+
+  // Compute min-max range if no custom right badge was provided
+  char rng_buf[28] = "";
+  const char *right_txt = (sub_right && sub_right[0]) ? sub_right : NULL;
+  if (!right_txt && hist.count >= 2) {
+    float fmn = hist.at(0), fmx = hist.at(0);
+    for (uint8_t i = 1; i < hist.count; i++) {
+      float v = hist.at(i);
+      if (v < fmn) fmn = v;
+      if (v > fmx) fmx = v;
+    }
+    if (scale >= 100) snprintf(rng_buf, sizeof(rng_buf), "%.1f-%.1f", fmn, fmx);
+    else if (scale >= 10) snprintf(rng_buf, sizeof(rng_buf), "%.1f-%.1f", fmn, fmx);
+    else snprintf(rng_buf, sizeof(rng_buf), "%.0f-%.0f", fmn, fmx);
+    right_txt = rng_buf;
+  }
+  if (right_txt && right_txt[0]) {
+    lv_obj_t *sr = lv_label_create(c);
+    lv_label_set_text(sr, right_txt);
+    lv_obj_set_style_text_font(sr, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(sr, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
+    lv_obj_align(sr, LV_ALIGN_TOP_RIGHT, 0, -1);
+  }
+
+  lv_obj_t *vl = lv_label_create(c);
+  lv_label_set_recolor(vl, true);
+  lv_label_set_text(vl, val_recolor);
+  lv_obj_set_style_text_font(vl, &lv_font_montserrat_24, 0);
+  lv_obj_set_style_text_color(vl, lv_color_hex(CLR_HEX_TEXT_HI), 0);
+  lv_obj_align(vl, LV_ALIGN_TOP_LEFT, 0, 15);
+
+  if (hist.count > 0) {
+    // Faint baseline rule anchoring the sparkline curve
+    lv_obj_t *base = lv_obj_create(c);
+    lv_obj_remove_style_all(base);
+    lv_obj_set_size(base, w - 20, 1);
+    lv_obj_align(base, LV_ALIGN_BOTTOM_MID, 0, 2);
+    lv_obj_set_style_bg_color(base, lv_color_hex(CLR_HEX_HAIRLINE), 0);
+    lv_obj_set_style_bg_opa(base, LV_OPA_50, 0);
+
+    lv_obj_t *ch = lv_chart_create(c);
+    lv_obj_set_size(ch, w - 20, h - 64);
+    lv_obj_align(ch, LV_ALIGN_BOTTOM_MID, 0, 2);
+    lv_chart_set_type(ch, LV_CHART_TYPE_LINE);
+    lv_chart_set_div_line_count(ch, 0, 0);
+    lv_obj_set_style_bg_opa(ch, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(ch, 0, 0);
+    lv_obj_set_style_pad_all(ch, 0, 0);
+    lv_obj_set_style_line_width(ch, 2, LV_PART_ITEMS);
+    lv_obj_set_style_size(ch, 0, LV_PART_INDICATOR);
+
+    int npts = hist.count == 1 ? 2 : hist.count;
+    lv_chart_set_point_count(ch, npts);
+    lv_chart_series_t *ser = lv_chart_add_series(ch, lv_color_hex(line_hex),
+                                                 LV_CHART_AXIS_PRIMARY_Y);
+    int32_t mn = 2147483647, mx = -2147483647;
+    for (int i = 0; i < npts; i++) {
+      float raw = hist.at(hist.count == 1 ? 0 : (uint8_t)i);
+      int32_t sv = (int32_t)lroundf(raw * scale);
+      if (sv > 32000) sv = 32000;
+      if (sv < -32000) sv = -32000;
+      ser->y_points[i] = (lv_coord_t)sv;
+      if (sv < mn) mn = sv;
+      if (sv > mx) mx = sv;
+    }
+    int32_t span = mx - mn;
+    int32_t pad = span > 0 ? (span / 5 + 1) : (scale > 0 ? scale : 5);
+    lv_chart_set_range(ch, LV_CHART_AXIS_PRIMARY_Y,
+                       (lv_coord_t)(mn - pad), (lv_coord_t)(mx + pad));
+    lv_chart_refresh(ch);
+  } else if (empty_topic_hint && empty_topic_hint[0]) {
+    lv_obj_t *hl = lv_label_create(c);
+    lv_label_set_text_fmt(hl, "MQTT: %s", empty_topic_hint);
+    lv_obj_set_style_text_font(hl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(hl, lv_color_hex(CLR_HEX_TEXT_LOW), 0);
+    lv_obj_set_style_text_opa(hl, LV_OPA_70, 0);
+    lv_obj_align(hl, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  }
+}
+
 static void build_sensors_view() {
   ui_set_header_title(L(L_SENSORS));
 
-  // Averages come only from rooms that actually report, so one configured
-  // sensor doesn't get diluted by every room that has none.
-  float t_sum = 0.0f;
-  int h_sum = 0, n = 0;
-  for (int r = 0; r < roomCount; r++) {
-    if (!rooms[r].climateValid) continue;
-    t_sum += rooms[r].temp;
-    h_sum += rooms[r].hum;
-    n++;
+  // Auto-select the most relevant sub-tab on first visit
+  if (s_sensor_subtab < 0) {
+    if (homePower.valid) s_sensor_subtab = 0;
+    else if (homeEnv.valid) s_sensor_subtab = 1;
+    else s_sensor_subtab = 0; // default to Power Sparklines so user sees charts immediately
   }
 
   lv_obj_t *page = lv_obj_create(main_body_container);
@@ -1321,12 +1601,115 @@ static void build_sensors_view() {
                         LV_FLEX_ALIGN_START);
   lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
 
-  // Only cards with a real reading are built, and they share the row evenly —
-  // an empty box says nothing and still costs a third of the width.
+  const int avail = UI_CONTENT_W - UI_CONTENT_PAD * 2; // 404 px
+
+  // Top segmented sub-tab switcher: Power | Climate | Rooms
+  static const char *s_tab_map[4];
+  s_tab_map[0] = L(L_HOME_POWER);
+  s_tab_map[1] = L(L_ENV_CHARTS);
+  s_tab_map[2] = L(L_ROOMS_TAB);
+  s_tab_map[3] = "";
+  ui_create_segmented(page, s_tab_map, avail, 30, s_sensor_subtab,
+                      sensor_subtab_cb, NULL);
+
+  const int grid_w = (avail - 8) / 2;   // 198 px
+  const int grid_h = 105;               // 2x105 + 8 + 30 + 8 = 256 <= 258 px
+
+  // ── Sub-tab 0: Power Consumption 2x2 Sparklines ──
+  if (s_sensor_subtab == 0) {
+    char vbuf[48], sbuf[32];
+
+    if (homePower.valid) snprintf(vbuf, sizeof(vbuf), "%.0f #9C9CA8 W#", homePower.homeW);
+    else snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 W#");
+    sbuf[0] = '\0';
+    if (homePower.hasSolar) snprintf(sbuf, sizeof(sbuf), "%s %.0fW", L(L_SOLAR), homePower.solarW);
+    sensor_spark_card(page, grid_w, grid_h, L(L_HOME_POWER), vbuf, sbuf,
+                      homePower.histPower, CLR_HEX_ACCENT, 1, PANEL_POWER_TOPIC);
+
+    if (homePower.hasEnergyDay) snprintf(vbuf, sizeof(vbuf), "%.2f #9C9CA8 kWh#", homePower.energyDayKwh);
+    else snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 kWh#");
+    sbuf[0] = '\0';
+    if (homePower.hasEnergyMonth) snprintf(sbuf, sizeof(sbuf), "%.0f/mo", homePower.energyMonthKwh);
+    sensor_spark_card(page, grid_w, grid_h, L(L_ENERGY_DAY), vbuf, sbuf,
+                      homePower.histEnergy, CLR_HEX_ACCENT, 100, PANEL_POWER_TOPIC);
+
+    if (homePower.hasCurrent) snprintf(vbuf, sizeof(vbuf), "%.2f #9C9CA8 A#", homePower.currentA);
+    else snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 A#");
+    sensor_spark_card(page, grid_w, grid_h, L(L_CURRENT), vbuf, NULL,
+                      homePower.histCurrent, CLR_HEX_ACCENT, 100, PANEL_POWER_TOPIC);
+
+    if (homePower.hasVoltage) snprintf(vbuf, sizeof(vbuf), "%.0f #9C9CA8 V#", homePower.voltageV);
+    else snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 V#");
+    sensor_spark_card(page, grid_w, grid_h, L(L_VOLTAGE), vbuf, NULL,
+                      homePower.histVoltage, CLR_HEX_ACCENT, 10, PANEL_POWER_TOPIC);
+    return;
+  }
+
+  // ── Sub-tab 1: Environment (CO2 / Temp / Humidity / Floor 2) 2x2 Sparklines ──
+  if (s_sensor_subtab == 1) {
+    char vbuf[48], sbuf[32];
+
+    uint32_t co2_col = CLR_HEX_COOL;
+    if (homeEnv.hasCo2) {
+      if (homeEnv.co2Ppm >= 1500.0f)      co2_col = CLR_HEX_DANGER;
+      else if (homeEnv.co2Ppm >= 1000.0f) co2_col = CLR_HEX_ACCENT;
+      snprintf(vbuf, sizeof(vbuf), "%.0f #9C9CA8 ppm#", homeEnv.co2Ppm);
+    } else {
+      snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 ppm#");
+    }
+    sensor_spark_card(page, grid_w, grid_h, "CO2", vbuf,
+                      homeEnv.hasCo2 ? (homeEnv.co2Ppm < 1000 ? L(L_AQI_GOOD) : L(L_AQI_MODERATE)) : NULL,
+                      homeEnv.histCo2, co2_col, 1, PANEL_ENV_TOPIC);
+
+    if (homeEnv.hasTemp) snprintf(vbuf, sizeof(vbuf), "%.1f #9C9CA8 \xC2\xB0""C#", homeEnv.tempC);
+    else if (weatherValid) snprintf(vbuf, sizeof(vbuf), "%.0f #9C9CA8 \xC2\xB0""C#", weatherTemp);
+    else snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 \xC2\xB0""C#");
+    sensor_spark_card(page, grid_w, grid_h, L(L_AVG_TEMP), vbuf, NULL,
+                      homeEnv.histTemp, CLR_HEX_COOL, 10, PANEL_ENV_TOPIC);
+
+    if (homeEnv.hasHum) snprintf(vbuf, sizeof(vbuf), "%.1f #9C9CA8 %%#", homeEnv.humPct);
+    else if (weatherValid) snprintf(vbuf, sizeof(vbuf), "%d #9C9CA8 %%#", weatherHumidity);
+    else snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 %%#");
+    sensor_spark_card(page, grid_w, grid_h, L(L_AVG_HUM), vbuf, NULL,
+                      homeEnv.histHum, CLR_HEX_COOL, 10, PANEL_ENV_TOPIC);
+
+    // Card 4: Floor 2 climate (if reported) or US AQI fallback
+    if (homeEnv.hasTemp2 || homeEnv.hasHum2) {
+      if (homeEnv.hasTemp2) snprintf(vbuf, sizeof(vbuf), "%.1f #9C9CA8 \xC2\xB0""C#", homeEnv.temp2C);
+      else snprintf(vbuf, sizeof(vbuf), "%.0f #9C9CA8 %%#", homeEnv.hum2Pct);
+      sbuf[0] = '\0';
+      if (homeEnv.hasHum2) snprintf(sbuf, sizeof(sbuf), "%.0f%%", homeEnv.hum2Pct);
+      sensor_spark_card(page, grid_w, grid_h, L(L_FLOOR_2), vbuf, sbuf,
+                        homeEnv.histTemp2, CLR_HEX_COOL, 10, PANEL_ENV_TOPIC);
+    } else if (airQualityValid) {
+      lv_color_t ac;
+      const char *band = aqi_band(airQualityAqi, &ac);
+      snprintf(vbuf, sizeof(vbuf), "%d #9C9CA8 AQI#", airQualityAqi);
+      static SparkHistory empty_hist = {};
+      sensor_spark_card(page, grid_w, grid_h, L(L_AIR_QUALITY), vbuf, band,
+                        empty_hist, CLR_HEX_OK, 1, NULL);
+    } else {
+      snprintf(vbuf, sizeof(vbuf), "-- #9C9CA8 \xC2\xB0""C#");
+      sensor_spark_card(page, grid_w, grid_h, L(L_FLOOR_2), vbuf, NULL,
+                        homeEnv.histTemp2, CLR_HEX_COOL, 10, PANEL_ENV_TOPIC);
+    }
+    return;
+  }
+
+  // ── Sub-tab 2: Rooms Summary & Climate Table ──
+  float t_sum = 0.0f;
+  int h_sum = 0, n = 0;
+  for (int r = 0; r < roomCount; r++) {
+    if (!rooms[r].climateValid) continue;
+    t_sum += rooms[r].temp;
+    h_sum += rooms[r].hum;
+    n++;
+  }
+
   const bool has_indoor = (n > 0);
+  const bool has_power = homePower.valid;
   int n_cards = (has_indoor ? 2 : 0) + (weatherValid ? 1 : 0) +
-                (airQualityValid ? 1 : 0);
-  const int avail = UI_CONTENT_W - UI_CONTENT_PAD * 2;
+                (airQualityValid ? 1 : 0) + (has_power ? 1 : 0);
   const int card_w = n_cards ? (avail - (n_cards - 1) * 8) / n_cards : 0;
 
   char buf[32];
@@ -1363,12 +1746,25 @@ static void build_sensors_view() {
     snprintf(buf, sizeof(buf), "%d", airQualityAqi);
     sensor_stat_card(page, card_w, L(L_AIR_QUALITY), buf, aqi_color, band);
   }
+  if (has_power) {
+    if (fabsf(homePower.homeW) >= 1000.0f)
+      snprintf(buf, sizeof(buf), "%.2fkW", homePower.homeW / 1000.0f);
+    else
+      snprintf(buf, sizeof(buf), "%.0fW", homePower.homeW);
+    char psub[40] = "";
+    if (homePower.hasSolar)
+      snprintf(psub, sizeof(psub), "%s %.0fW", L(L_SOLAR), homePower.solarW);
+    else if (homePower.hasGrid)
+      snprintf(psub, sizeof(psub), "%s %.0fW", L(L_GRID), homePower.gridW);
+    sensor_stat_card(page, card_w, L(L_HOME_POWER), buf,
+                     lv_color_hex(CLR_HEX_ACCENT_HI), psub[0] ? psub : NULL);
+  }
 
 
   // ── Per-room table ──
   lv_obj_t *table = lv_obj_create(page);
   lv_obj_set_size(table, LV_PCT(100),
-                  UI_CONTENT_H - UI_CONTENT_PAD * 2 - (n_cards ? 72 : 0));
+                  UI_CONTENT_H - UI_CONTENT_PAD * 2 - 38 - (n_cards ? 72 : 0));
   lv_obj_set_style_bg_color(table, lv_color_hex(CLR_HEX_SURFACE_1), 0);
   lv_obj_set_style_bg_grad_dir(table, LV_GRAD_DIR_NONE, 0);
   lv_obj_set_style_bg_opa(table, LV_OPA_90, 0);
@@ -1622,6 +2018,9 @@ void ui_update_device_status(int index, bool state) {
       break;
     case DEV_AC:
       snprintf(stat_buf, sizeof(stat_buf), "%s%s%s", L(L_COOLING), timer_tag, flag);
+      break;
+    case DEV_SHUTTER:
+      snprintf(stat_buf, sizeof(stat_buf), "%s %d%%%s", L(L_OPEN), level, flag);
       break;
     default:
       snprintf(stat_buf, sizeof(stat_buf), "%s%s%s", L(L_ON), timer_tag, flag);

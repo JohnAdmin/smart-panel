@@ -96,6 +96,11 @@
 // something the user controls, so the dashboard hides it — see
 // Device::isPanelStatus().
 #define PANEL_STATUS_TOPIC    "sc01/status"
+// Home Assistant -> Panel MQTT integration topics (NSPanel-inspired)
+#define PANEL_NOTIFY_TOPIC    "sc01/notify"
+#define PANEL_CMD_TOPIC       "sc01/cmd"
+#define PANEL_POWER_TOPIC     "sc01/power"
+#define PANEL_ENV_TOPIC       "sc01/env"
 
 // MQTT debug: subscribe to wildcard "homebridge/#" to sniff all traffic.
 // Useful when device topics don't match what Homebridge actually publishes.
