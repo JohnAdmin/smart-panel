@@ -1,5 +1,6 @@
 #include "ui_dimmer_modal.h"
 #include "../config.h"
+#include "../hal.h"
 #include "../mqtt_manager.h"
 #include "../wifi_manager.h" // For mqtt publishing
 #include "extra/libs/qrcode/lv_qrcode.h"
@@ -25,6 +26,7 @@ static void modal_fade_anim_cb(void *obj, int32_t v) {
 
 static void modal_close_cb(lv_event_t *e) {
   if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+    hal_note_tile_event();
     hide_dimmer_modal();
   }
 }
@@ -290,6 +292,7 @@ void build_dimmer_modal(int device_index) {
           tb,
           [](lv_event_t *e) {
             if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+            hal_note_tile_event();
             int mins = (int)(ptrdiff_t)lv_event_get_user_data(e);
             int idx = current_dimmer_device_index;
             if (idx < 0 || idx >= deviceCount) return;
@@ -346,21 +349,22 @@ void hide_sleep_timer_modal() {
 }
 
 static void sleep_modal_close_cb(lv_event_t *e) {
-  if (lv_event_get_code(e) == LV_EVENT_CLICKED) hide_sleep_timer_modal();
+  if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+    hal_note_tile_event();
+    hide_sleep_timer_modal();
+  }
 }
 
 static void sleep_timer_pick_cb(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+  hal_note_tile_event(); // prevent hal.cpp touch-fallback toggling tile underneath
   int mins = (int)(ptrdiff_t)lv_event_get_user_data(e);
   int idx = s_sleep_dev_idx;
   hide_sleep_timer_modal();
   if (idx < 0 || idx >= deviceCount) return;
 
   if (mins > 0 && !devices[idx].status) {
-    if (devices[idx].dev_type == DEV_FAN)
-      set_device_level(idx, devices[idx].brightness > 0 ? devices[idx].brightness : 1);
-    else
-      toggle_device(idx);
+    set_device_power(idx, true, true);
   }
   set_device_sleep_timer(idx, mins);
   ui_update_device_status(idx, devices[idx].status);
@@ -369,6 +373,8 @@ static void sleep_timer_pick_cb(lv_event_t *e) {
   if (mins > 0) snprintf(msg, sizeof(msg), L(L_AUTO_OFF_IN), mins);
   else          snprintf(msg, sizeof(msg), "%s", L(L_CANCEL_TIMER));
   ui_show_toast(msg);
+  Serial.printf("[TIMER] Set '%s' (idx=%d) sleep timer = %d min (status=%d)\n",
+                devices[idx].name, idx, mins, devices[idx].status ? 1 : 0);
 }
 
 void build_sleep_timer_modal(int device_index) {
@@ -725,10 +731,11 @@ void build_ac_modal(int device_index) {
         tb,
         [](lv_event_t *e) {
           if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+          hal_note_tile_event();
           int mins = (int)(ptrdiff_t)lv_event_get_user_data(e);
           int idx = s_ac_dev_idx;
           if (idx < 0 || idx >= deviceCount) return;
-          if (mins > 0 && !devices[idx].status) toggle_device(idx);
+          if (mins > 0 && !devices[idx].status) set_device_power(idx, true, true);
           set_device_sleep_timer(idx, mins);
           ui_update_device_status(idx, devices[idx].status);
           char msg[48];

@@ -753,6 +753,7 @@ void toggle_device(int index) {
   // Optimistic UI update
   devices[index].updateState(newState);
   devices[index].markToggled();
+  if (!newState) deviceSleepDeadline[index] = 0; // manual OFF cancels sleep timer
   deviceStatesDirty = true;
   ui_update_device_status(index, newState);
 
@@ -791,6 +792,51 @@ void toggle_device(int index) {
 
   xSemaphoreGive(devices_mux);
   Serial.flush();
+}
+
+// Explicit ON/OFF command (safe to call from Core 1 outside lvgl_mux with
+// update_ui=false, avoiding ABBA lock inversion with Core 0 mqtt_callback).
+// Returns false only if devices_mux could not be acquired so callers (such as
+// expired Sleep Timers) can retry cleanly instead of dropping the command.
+bool set_device_power(int index, bool want_on, bool update_ui) {
+  if (index < 0 || index >= deviceCount || index >= MAX_DEVICES) return true;
+  if (xSemaphoreTake(devices_mux, pdMS_TO_TICKS(200)) != pdTRUE) {
+    return false;
+  }
+
+  Device &d = devices[index];
+  d.updateState(want_on);
+  d.markToggled();
+  if (!want_on) deviceSleepDeadline[index] = 0;
+  deviceStatesDirty = true;
+
+  const char *payload = want_on ? "ON" : "OFF";
+  if (d.cmnd_topic[0] != '\0') {
+    mqtt_enqueue(d.cmnd_topic, payload, false);
+  }
+  if (d.state_topic[0] != '\0') {
+    mqtt_enqueue(d.state_topic, payload, true);
+  }
+  if (d.dev_type == DEV_FAN) {
+    int spd = want_on ? (d.brightness > 0 ? d.brightness : 1) : 0;
+    d.brightness = spd;
+    char sb[8];
+    snprintf(sb, sizeof(sb), "%d", spd);
+    if (d.dimmer_topic[0] != '\0') {
+      mqtt_enqueue(d.dimmer_topic, sb, false);
+    }
+  }
+  if (d.cmnd_topic[0] != '\0' || d.state_topic[0] != '\0') {
+    d.pendingSince = millis();
+  }
+
+  Serial.printf("[MQTT-Q] Explicit power '%s' -> %s (dev_type=%u)\n",
+                d.name, payload, (unsigned)d.dev_type);
+  if (update_ui) {
+    ui_update_device_status(index, want_on);
+  }
+  xSemaphoreGive(devices_mux);
+  return true;
 }
 
 // Sends a device's numeric channel — brightness, fan speed or AC setpoint,

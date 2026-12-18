@@ -611,8 +611,29 @@ void loop() {
       strftime(currentDate, sizeof(currentDate), "%a, %d %b %Y", &timeinfo);
     }
 
-    // Always update time/wifi/mqtt indicator in the header, and run schedule /
-    // sleep-timer / night-mode checks under lvgl_mux.
+    // 1. Check expired Sleep Timers BEFORE taking lvgl_mux so set_device_power()
+    // acquires devices_mux cleanly without ABBA lock inversion against Core 0.
+    // Never silently drop a deadline on transient MQTT flickers or mutex busy —
+    // keep retrying every second until OFF is actually queued!
+    int expiredIdx[4];
+    int expiredCnt = 0;
+    for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
+      if (deviceSleepDeadline[i] == 0) continue;
+      if ((long)(millis() - deviceSleepDeadline[i]) >= 0) {
+        if (set_device_power(i, false, false)) {
+          deviceSleepDeadline[i] = 0;
+          if (expiredCnt < 4) expiredIdx[expiredCnt++] = i;
+          Serial.printf("[TIMER] Expired -> sent OFF to '%s' (idx=%d)\n",
+                        devices[i].name, i);
+        } else {
+          Serial.printf("[TIMER] devices_mux busy for '%s', retrying next tick\n",
+                        devices[i].name);
+        }
+      }
+    }
+
+    // 2. Always update time/wifi/mqtt indicator in the header, and run schedule /
+    // sleep-timer UI updates / night-mode checks under lvgl_mux.
     if (xSemaphoreTake(lvgl_mux, pdMS_TO_TICKS(20)) == pdTRUE) {
       checkSchedules();
 
@@ -629,27 +650,22 @@ void loop() {
         }
       }
 
-      // Sleep Timers check (auto-off when countdown expires; refresh tile mins)
+      // Repaint any devices whose sleep timer just fired + periodic countdown refresh
+      for (int e = 0; e < expiredCnt; e++) {
+        int i = expiredIdx[e];
+        ui_update_device_status(i, false);
+        char tbuf[64];
+        snprintf(tbuf, sizeof(tbuf), "%s %s", devices[i].name, L(L_OFF));
+        ui_show_toast(tbuf);
+      }
+
       static uint8_t s_timer_tick = 0;
       s_timer_tick++;
-      for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
-        if (deviceSleepDeadline[i] == 0) continue;
-        if (!devices[i].status) {
-          deviceSleepDeadline[i] = 0;
-          ui_update_device_status(i, false);
-          continue;
-        }
-        if ((long)(millis() - deviceSleepDeadline[i]) >= 0) {
-          deviceSleepDeadline[i] = 0;
-          if (devices[i].dev_type == DEV_FAN)
-            set_device_level(i, 0);
-          else
-            toggle_device(i);
-          char tbuf[64];
-          snprintf(tbuf, sizeof(tbuf), "%s %s", devices[i].name, L(L_OFF));
-          ui_show_toast(tbuf);
-        } else if ((s_timer_tick % 10) == 0) {
-          ui_update_device_status(i, devices[i].status);
+      if ((s_timer_tick % 10) == 0) {
+        for (int i = 0; i < deviceCount && i < MAX_DEVICES; i++) {
+          if (deviceSleepDeadline[i] != 0) {
+            ui_update_device_status(i, devices[i].status);
+          }
         }
       }
 

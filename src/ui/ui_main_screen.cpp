@@ -175,9 +175,10 @@ void btn_toggle_event_cb(lv_event_t *e) {
     Serial.printf("[TILE] idx=%d event=%s\n", idx, event_name);
   }
 
-  if (code == LV_EVENT_CLICKED) {
-    // A fan's power and its speed are the same dial; shutters open their
-    // dedicated OPEN/STOP/CLOSE + position popup on tap.
+  if (code == LV_EVENT_SHORT_CLICKED) {
+    // Use SHORT_CLICKED (never CLICKED) so lifting the finger after a
+    // LONG_PRESSED does not accidentally toggle the device underneath the
+    // newly-opened Sleep Timer / Dimmer / AC modal.
     if (devices[idx].dev_type == DEV_FAN)
       set_device_level(idx, devices[idx].status ? 0 : 1);
     else if (devices[idx].dev_type == DEV_SHUTTER)
